@@ -1,66 +1,331 @@
-/* ========================================
+/* ====================================================================
+ * ECE302 Final Project: candle-finding robot
+ * navigation-group305 (Sean Kim, Josh Song)
  *
- * Copyright YOUR COMPANY, THE YEAR
- * All Rights Reserved
- * UNPUBLISHED, LICENSED SOFTWARE.
+ * Hardware (TopDesign.cysch):
+ *   Motors     PWM_1..3 (period 999) + M1..M3_INA / _INB   (unchanged)
+ *   I2C        "I2C" master 100 kbps, shared bus:
+ *                HUSKYLENS 2 camera 0x50, VL53L1X ToF 0x29,
+ *                AMG8833 IR 0x69
+ *   Speaker    "UART_SPK" 115200, Tx P4[1] -> DFPlayer Pro RX,
+ *                                 Rx P4[0] <- DFPlayer Pro TX (not used yet)
+ *   Fan        "fan" digital out P5[0] -> MOSFET board SIG
+ *   Button     "Button" digital in P6[1] (SW2), resistive pull up.
+ *              Debounced in software (250 ms lockout), no Debouncer needed
+ *   LCD        "LCD" character LCD on P2
+ *   XBee       "UART" Rx P6[6], Tx P6[0], 115200
  *
- * CONFIDENTIAL AND PROPRIETARY INFORMATION
- * WHICH IS THE PROPERTY OF your company.
+ * Files: just main.c. The voice clip list is in the VOICE CLIPS section.
+ * Voice clips: /01.mp3 ... /39.mp3 in the DFPlayer's top folder.
  *
- * ========================================
-*/
+ * Build setting needed for %.2f: Project > Build Settings > ARM GCC >
+ * Linker > General > Enable Float printf = True
+ *
+ * Arm/disarm:
+ *   SW2 toggles. 'x' over XBee always disarms (kill switch).
+ *   Armed = run the selected mode. Disarmed = motors and fan off.
+ *
+ * Modes (choose with "mode <n>" while disarmed):
+ *   1  ALIGN     find a candle, then keep it centered (heading loop)
+ *   2  APPROACH  find, align, drive to the target distance and hold
+ *   3  MISSION   find, align, IR check, approach, blow, verify, next
+ *
+ * XBee commands (while DISARMED, end with Enter):
+ *   show                  print all settings and sensor status
+ *   log                   toggle telemetry while disarmed
+ *   scan                  list I2C addresses that answer
+ *   mode <n>              1 align, 2 approach, 3 mission
+ *   say <n>               play voice clip n
+ *   motor <1|2|3>         that motor forward 1 s, back 1 s (on a stand!)
+ *   spin | fwd | side     drive test, 1.2 s each
+ *   fan                   fan on 2 s
+ *   cam                   re-check the camera (bus + protocol reply)
+ *   calfloor              floor = current ToF reading (no candle in front)
+ *   caltarget             target = current ToF reading (candle at 6 in)
+ *   calx                  center = current camera x (candle in front of fan)
+ *   ykp ykd               heading loop gains
+ *   dkp dki dkd           distance loop gains
+ *   target floor          ToF stop distance / floor reading (mm)
+ *   delta                 IR flame threshold (0.1 C above average)
+ *   center                camera x of a candle dead ahead
+ *   cruise                forward speed before the ToF sees the candle
+ *   vol                   speaker volume 0..30
+ *
+ * Telemetry, one line per loop (armed, or log on):
+ *   t_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd
+ *   temps in 0.1 C. Integers on purpose.
+ * ====================================================================
+ */
 #include "project.h"
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
-#include <math.h>
 
-#define MAX_PWM 750
-#define WATCHDOG_MS 250
+/* ========================== VOICE CLIPS ============================= */
+/* Clip N plays /NN.mp3 on the DFPlayer. CLIP_MS = length in ms.
+ * Made together with the audio files; don't change unless the mp3s change. */
+typedef enum {
+    CLIP_NONE = 0,
+    CLIP_READY = 1,
+    CLIP_SEARCHING = 2,
+    CLIP_FOUND = 3,
+    CLIP_ALIGNING = 4,
+    CLIP_CHECKING_FLAME = 5,
+    CLIP_FLAME_YES = 6,
+    CLIP_FLAME_UNSURE = 7,
+    CLIP_ALREADY_OUT = 8,
+    CLIP_APPROACHING = 9,
+    CLIP_IN_POSITION = 10,
+    CLIP_BLOWING = 11,
+    CLIP_VERIFYING = 12,
+    CLIP_FLAME_OUT = 13,
+    CLIP_STILL_LIT = 14,
+    CLIP_NEXT = 15,
+    CLIP_LOST = 16,
+    CLIP_ALL_DONE = 17,
+    CLIP_GIVE_UP = 18,
+    CLIP_SENSOR_ERROR = 19,
+    CLIP_SPEAKER_TEST = 20,
+    CLIP_MOTOR1 = 21,
+    CLIP_MOTOR2 = 22,
+    CLIP_MOTOR3 = 23,
+    CLIP_SPIN_LEFT = 24,
+    CLIP_SPIN_RIGHT = 25,
+    CLIP_FORWARD = 26,
+    CLIP_BACKWARD = 27,
+    CLIP_STRAFE = 28,
+    CLIP_FAN_ON = 29,
+    CLIP_FAN_OFF = 30,
+    CLIP_TOF_OK = 31,
+    CLIP_IR_OK = 32,
+    CLIP_CAM_OK = 33,
+    CLIP_UNUSED_34 = 34,  /* "Display OK." (no display; kept so numbers match the mp3s) */
+    CLIP_TEST_DONE = 35,
+    CLIP_STARTING = 36,
+    CLIP_BACKING_UP = 37,
+    CLIP_HOLDING = 38,
+    CLIP_TRACKING = 39,
+    CLIP_COUNT = 40
+} clip_t;
 
-volatile uint32_t millis = 0;
+/* length of each clip in ms (index = clip number) */
+static const uint16_t CLIP_MS[CLIP_COUNT] = {
+    0,
+    3553,  /* 01 */
+    1489,  /* 02 */
+    1228,  /* 03 */
+    1646,  /* 04 */
+    1437,  /* 05 */
+    1384,  /* 06 */
+    3187,  /* 07 */
+    1776,  /* 08 */
+    1280,  /* 09 */
+    1176,  /* 10 */
+    1463,  /* 11 */
+    1750,  /* 12 */
+    1306,  /* 13 */
+    2456,  /* 14 */
+    1646,  /* 15 */
+    2429,  /* 16 */
+    2508,  /* 17 */
+    3291,  /* 18 */
+    2534,  /* 19 */
+    2142,  /* 20 */
+    1097,  /* 21 */
+    1097,  /* 22 */
+    1097,  /* 23 */
+    1202,  /* 24 */
+    1202,  /* 25 */
+    1332,  /* 26 */
+    1358,  /* 27 */
+    1437,  /* 28 */
+    1097,  /* 29 */
+    1045,  /* 30 */
+    1620,  /* 31 */
+    1593,  /* 32 */
+    1202,  /* 33 */
+    1280,  /* 34 */
+    1202,  /* 35 */
+    1698,  /* 36 */
+    1071,  /* 37 */
+    1384,  /* 38 */
+    1332,  /* 39 */
+};
 
-// interrupts
-CY_ISR(Tick_ISR)
+static const char *const CLIP_TEXT[CLIP_COUNT] = {
+    "",
+    "Hello! Candle robot is ready. Press the button to start.",
+    "Searching for a candle.",
+    "Candle found.",
+    "Turning to face the candle.",
+    "Checking for a flame.",
+    "Flame detected.",
+    "I can't see a flame from here. Moving closer to check.",
+    "This candle is already out.",
+    "Moving closer.",
+    "In position.",
+    "Blowing out the candle.",
+    "Checking if the flame is out.",
+    "The flame is out!",
+    "The flame is still lit. Trying again.",
+    "Looking for the next candle.",
+    "I lost the candle. Searching again.",
+    "All candles are out. Mission complete!",
+    "I couldn't find a candle. Press the button to try again.",
+    "Sensor error. Please check the wiring.",
+    "Speaker test. One, two, three.",
+    "Motor one.",
+    "Motor two.",
+    "Motor three.",
+    "Spinning left.",
+    "Spinning right.",
+    "Driving forward.",
+    "Driving backward.",
+    "Sliding sideways.",
+    "Fan on.",
+    "Fan off.",
+    "Distance sensor OK.",
+    "Thermal camera OK.",
+    "Camera OK.",
+    "Display OK.",
+    "Test complete.",
+    "Starting in three, two, one.",
+    "Backing up.",
+    "Holding distance.",
+    "Tracking the candle.",
+};
+
+/* ===================== CALIBRATE FOR YOUR ROBOT ===================== */
+#define MAX_PWM         650     /* top PWM compare the motors get (of 999)    */
+#define MIN_DUTY        180     /* smallest PWM compare that moves a wheel    */
+#define DUTY_SLOPE      0.47f   /* extra compare per command unit, so command
+                                   1000 -> 180 + 470 = 650 = MAX_PWM.
+                                   If you change MIN_DUTY or MAX_PWM, set this
+                                   to (MAX_PWM - MIN_DUTY) / 1000             */
+#define M1_SIGN        -1       /* flip to -1 if that wheel fights "spin"     */
+#define M2_SIGN        -1
+#define M3_SIGN        -1
+/* Wheel layout (looking down, fan/camera = front):
+ *   M1 front (under the fan), M2 left of M1, M3 right of M1.
+ * The mixing numbers are in moveRobot().                               */
+#define CAM_X_SIGN      1       /* flip to -1 if align turns the wrong way    */
+#define CAM_ALGO_ID     0       /* 0 = use the open app, 128/129 = switch to it */
+
+#define ADDR_TOF        0x29
+#define ADDR_CAM        0x50
+#define ADDR_IR         0x69
+
+#define SEARCH_TURN     380     /* rotation command while searching           */
+#define TURN_MS         250     /* turn burst ...                             */
+#define LOOK_MS         350     /* ... then stop and look                     */
+#define GIVE_UP_MS      60000u
+#define LOST_MS         900u    /* candle not seen this long = lost           */
+#define ALIGN_TOL_PX    25
+#define DIST_TOL_MM     12
+#define HOLD_MS         600u    /* stay in tolerance this long                */
+#define YAW_MAX         450.0f
+#define DIST_MAX        420.0f
+#define DIST_I_ZONE     60.0f   /* only integrate this close to the target    */
+#define DIST_I_MAX      210.0f  /* integral limit                             */
+#define IR_CHECK_MS     1200u   /* look this long before deciding             */
+#define VERIFY_MS       2200u   /* after blowing: 1 s for smoke to clear + look */
+#define BLOW_MS         4000u
+#define BLOW_TRIES      3
+#define CANDLES         0       /* 0 = keep going                             */
+
+/* ====================== TUNABLE OVER XBEE =========================== */
+float ykp = 1.2f;          /* heading: pixels -> rotation  */
+float ykd = 0.08f;
+float dkp = 2.0f;          /* distance: mm -> forward speed */
+float dki = 0.4f;
+float dkd = 0.3f;
+float target = 230;        /* ToF reading with the candle 6 in from the wheel */
+float floor_mm = 600;      /* ToF reading with nothing in front               */
+float delta = 60;          /* flame if hottest pixel >= average + delta (0.1 C) */
+float center = 320;        /* camera x of a candle dead ahead of the fan      */
+float cruise = 350;        /* forward speed before the ToF sees the candle    */
+float vol = 25;
+int   mode = 3;
+
+/* ============================ STATE ================================== */
+enum { S_LOOK, S_TURN, S_ALIGN, S_IRCHECK, S_APPROACH, S_BLOW, S_VERIFY,
+       S_BACKUP, S_TURNAWAY, S_DONE };
+const char *STATE_NAME[] = { "LOOK", "TURN", "ALIGN", "IRCHECK", "APPROACH",
+                             "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "DONE" };
+
+volatile uint32 ms = 0;           /* 1 ms clock from SysTick */
+char msg[100];
+
+/* sensors (filled in section 3 of the main loop) */
+uint8  tof_ok = 0, ir_ok = 0, cam_ok = 0;
+uint16 tof = 0;  uint8 tof_valid = 0;  uint32 tof_t = 0;
+int    ir_max = 0, ir_avg = 0, ir_flame = 0;
+int    cam_n = 0, cam_x = 0, cam_w = 0, cam_err = 0;
+uint8  cam_have = 0;  uint32 cam_t = 0;
+
+/* ============================ ISR ==================================== */
+void tick(void) { ms++; }        /* SysTick callback, every 1 ms */
+
+/* ============================ HELPERS ================================ */
+void xbee(const char *s) { UART_PutString(s); }
+
+void lcd(const char *top, const char *bottom)
 {
-    Timer_ReadStatusRegister();
-    millis++;
+    char l[17];
+    sprintf(l, "%-16.16s", top);    LCD_Position(0, 0); LCD_PrintString(l);
+    sprintf(l, "%-16.16s", bottom); LCD_Position(1, 0); LCD_PrintString(l);
 }
 
-// robot movement helpers
-void setMotor(uint8_t motor, int16_t speed)
+float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+float absf(float v) { return v < 0 ? -v : v; }
+
+/* ---------- I2C: reg_len = 0 (none), 1 or 2 register bytes ---------- */
+int i2c_write(uint8 addr, uint16 reg, uint8 reg_len, const uint8 *d, uint8 n)
 {
-    uint8_t ina;
-    uint8_t inb;
-    uint16_t pwm;
-    
-    // clamp
-    if (speed > MAX_PWM)
-        speed = MAX_PWM;
-    else if (speed < -MAX_PWM)
-        speed = -MAX_PWM;
-    
-    // cw
-    if (speed > 0) {
-        ina = 1;
-        inb = 0;
-        pwm = speed;
+    uint8 i, err = (I2C_MasterSendStart(addr, I2C_WRITE_XFER_MODE) != I2C_MSTR_NO_ERROR);
+    if (!err && reg_len == 2) err = (I2C_MasterWriteByte((uint8)(reg >> 8)) != I2C_MSTR_NO_ERROR);
+    if (!err && reg_len >= 1) err = (I2C_MasterWriteByte((uint8)reg) != I2C_MSTR_NO_ERROR);
+    for (i = 0; i < n && !err; i++) err = (I2C_MasterWriteByte(d[i]) != I2C_MSTR_NO_ERROR);
+    I2C_MasterSendStop();
+    return err ? -1 : 0;
+}
+
+int i2c_read(uint8 addr, uint16 reg, uint8 reg_len, uint8 *d, uint8 n)
+{
+    uint8 i;
+    if (reg_len && i2c_write(addr, reg, reg_len, 0, 0)) return -1;   /* set register */
+    if (I2C_MasterSendStart(addr, I2C_READ_XFER_MODE) != I2C_MSTR_NO_ERROR) {
+        I2C_MasterSendStop();
+        return -1;
     }
-    // ccw
-    else if (speed < 0)
-    {
-        ina = 0;
-        inb = 1;
-        pwm = -speed;
-    }
-    // stop
-    else
-    {
-        ina = 0;
-        inb = 0;
+    for (i = 0; i < n; i++) d[i] = I2C_MasterReadByte(i == n - 1 ? I2C_NAK_DATA : I2C_ACK_DATA);
+    I2C_MasterSendStop();
+    return 0;
+}
+
+/* ---------- Motors ----------
+ * speed -1000..1000 (+ = INA high, - = INB high). Any nonzero speed gets
+ * at least MIN_DUTY so slow commands from the control loops still move
+ * the wheel; 1000 -> MAX_PWM.                                          */
+void setMotor(uint8 motor, float speed)
+{
+    const int sign[3] = { M1_SIGN, M2_SIGN, M3_SIGN };
+    uint8 ina, inb;
+    uint16 pwm;
+
+    speed = clampf(speed, -1000, 1000) * sign[motor - 1];
+
+    if (speed > 15) {               /* cw  */
+        ina = 1; inb = 0;
+        pwm = (uint16)(MIN_DUTY + speed * DUTY_SLOPE);
+    } else if (speed < -15) {       /* ccw */
+        ina = 0; inb = 1;
+        pwm = (uint16)(MIN_DUTY - speed * DUTY_SLOPE);
+    } else {                        /* stop */
+        ina = 0; inb = 0;
         pwm = 0;
     }
-    
-    // motor
+
     switch (motor)
     {
         case 1:
@@ -81,155 +346,586 @@ void setMotor(uint8_t motor, int16_t speed)
             M3_INB_Write(inb);
             PWM_3_WriteCompare(pwm);
             break;
-            
         default:
             break;
     }
 }
 
-// inverse kinematics
+void stop(void) { setMotor(1, 0); setMotor(2, 0); setMotor(3, 0); }
+
+/* Inverse kinematics.
+ * vx = forward (toward the fan), vy = sideways, rot = rotation,
+ * each -1000..1000 (same units the control loops put out).            */
 void moveRobot(float vx, float vy, float rot)
 {
     float m1, m2, m3;
-    float scale = 1.0f;
-    
+    float scale = 1000.0f;
+
     m1 = vy + rot;
-    m2 = -0.866025f*vx - 0.5f*vy + rot;
-    m3 = 0.866025f*vx - 0.5f*vy + rot;
-    
-    // normalize
-    if (fabsf(m1) > scale)
-        scale = fabsf(m1);
-    if (fabsf(m2) > scale)
-        scale = fabsf(m2);
-    if (fabsf(m3) > scale)
-        scale = fabsf(m3);
-        
-    m1 /= scale;
-    m2 /= scale;
-    m3 /= scale;
-    
-    setMotor(1, (int16_t)(m1 * MAX_PWM));
-    setMotor(2, (int16_t)(m2 * MAX_PWM));
-    setMotor(3, (int16_t)(m3 * MAX_PWM));
+    m2 = -0.866025f * vx - 0.5f * vy + rot;
+    m3 =  0.866025f * vx - 0.5f * vy + rot;
+
+    /* normalize: if any wheel is over 1000, scale all three down by the
+     * same amount so the motion keeps its direction */
+    if (absf(m1) > scale) scale = absf(m1);
+    if (absf(m2) > scale) scale = absf(m2);
+    if (absf(m3) > scale) scale = absf(m3);
+
+    m1 = m1 * 1000.0f / scale;
+    m2 = m2 * 1000.0f / scale;
+    m3 = m3 * 1000.0f / scale;
+
+    setMotor(1, m1);
+    setMotor(2, m2);
+    setMotor(3, m3);
 }
 
+/* ---------- Speaker: DFPlayer Pro AT commands ---------- */
+uint32 say_end = 0;
+
+void at(const char *cmd)
+{
+    UART_SPK_PutString(cmd);
+    UART_SPK_PutString("\r\n");
+    CyDelay(100);
+}
+
+void say(int clip)                  /* start a clip, return at once */
+{
+    sprintf(msg, "AT+PLAYFILE=/%02d.mp3", clip);
+    UART_SPK_PutString(msg);
+    UART_SPK_PutString("\r\n");
+    say_end = ms + CLIP_MS[clip];
+    sprintf(msg, "say %d: %s\r\n", clip, CLIP_TEXT[clip]);
+    xbee(msg);
+}
+
+uint8 talking(void) { return (int32)(say_end - ms) > 0; }
+void  say_wait(int clip) { say(clip); while (talking()) CyDelay(1); }
+
+void speaker_volume(void)
+{
+    sprintf(msg, "AT+VOL=%d", (int)vol);
+    at(msg);
+}
+
+/* ---------- IR: AMG8833, 64 pixels of 12-bit, 0.25 C per count ---------- */
+int ir_init(void)
+{
+    uint8 v = 0x00;
+    if (i2c_write(ADDR_IR, 0x00, 1, &v, 1)) return 0;   /* normal mode  */
+    v = 0x3F; i2c_write(ADDR_IR, 0x01, 1, &v, 1);       /* reset        */
+    CyDelay(50);
+    v = 0x00; i2c_write(ADDR_IR, 0x02, 1, &v, 1);       /* 10 frames/s  */
+    CyDelay(120);
+    return 1;
+}
+
+uint16 ir_bad = 0;                  /* frames thrown away (shown by "show") */
+
+/* Read one frame. Returns 1 if it looked real, 0 if it was thrown away.
+ * The 128 bytes are read 16 at a time (shorter I2C transfers), and a
+ * frame is rejected if any pixel is outside 0..300 C, which is what a
+ * glitched read looks like (all 0xFF reads as -0.2 C everywhere).   */
+int ir_read(void)
+{
+    uint8 raw[128];
+    int i, t, sum = 0, hi = -999;
+    for (i = 0; i < 8; i++)
+        if (i2c_read(ADDR_IR, 0x80 + 16 * i, 1, raw + 16 * i, 16)) { ir_bad++; return 0; }
+    for (i = 0; i < 64; i++) {
+        t = raw[2 * i] | ((raw[2 * i + 1] & 0x0F) << 8);
+        if (t & 0x800) t -= 0x1000;           /* 12-bit signed  */
+        t = t * 5 / 2;                        /* 0.25 C steps -> 0.1 C */
+        if (t < 0 || t > 3000) { ir_bad++; return 0; }   /* glitch */
+        sum += t;
+        if (t > hi) hi = t;
+    }
+    ir_max = hi;
+    ir_avg = sum / 64;
+    ir_flame = (ir_max - ir_avg) >= delta;
+    return 1;
+}
+
+/* ---------- ToF: VL53L1X, ST "ultra lite driver" start-up ---------- */
+const uint8 TOF_CONFIG[91] = {     /* ST default settings for registers 0x2D..0x87 */
+    0x00, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02, 0x08, 0x00, 0x08, 0x10, 0x01,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x0F, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x20, 0x0B, 0x00, 0x00, 0x02, 0x0A, 0x21, 0x00, 0x00, 0x05, 0x00,
+    0x00, 0x00, 0x00, 0xC8, 0x00, 0x00, 0x38, 0xFF, 0x01, 0x00, 0x08, 0x00,
+    0x00, 0x01, 0xDB, 0x0F, 0x01, 0xF1, 0x0D, 0x01, 0x68, 0x00, 0x80, 0x08,
+    0xB8, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x89, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x01, 0x0F, 0x0D, 0x0E, 0x0E, 0x00, 0x00, 0x02, 0xC7, 0xFF,
+    0x9B, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00
+};
+uint8 tof_pol = 1;
+
+void  tof_w8(uint16 reg, uint8 v) { i2c_write(ADDR_TOF, reg, 2, &v, 1); }
+uint8 tof_r8(uint16 reg) { uint8 v = 0; i2c_read(ADDR_TOF, reg, 2, &v, 1); return v; }
+uint8 tof_ready(void) { return (tof_r8(0x0031) & 1) == tof_pol; }
+
+int tof_init(void)
+{
+    uint8 id[2] = { 0, 0 };
+    int i;
+    for (i = 0; i < 100 && !(tof_r8(0x00E5) & 1); i++) CyDelay(2);   /* wait for boot */
+    if (i2c_read(ADDR_TOF, 0x010F, 2, id, 2) || id[0] != 0xEA || id[1] != 0xCC) return 0;
+    for (i = 0x2D; i <= 0x87; i++) tof_w8((uint16)i, TOF_CONFIG[i - 0x2D]);
+    tof_pol = !((tof_r8(0x0030) & 0x10) >> 4);
+    tof_w8(0x0086, 0x01); tof_w8(0x0087, 0x40);        /* one ranging to calibrate */
+    for (i = 0; i < 200 && !tof_ready(); i++) CyDelay(2);
+    tof_w8(0x0086, 0x01); tof_w8(0x0087, 0x00);
+    tof_w8(0x0008, 0x09); tof_w8(0x000B, 0x00);
+    tof_w8(0x0086, 0x01); tof_w8(0x0087, 0x40);        /* continuous, about 10 Hz */
+    return 1;
+}
+
+void tof_read(void)                 /* only reads when a new range is ready */
+{
+    uint8 d[2];
+    if (!tof_ok || !tof_ready()) return;
+    tof_valid = ((tof_r8(0x0089) & 0x1F) == 9);         /* 9 = range valid */
+    if (i2c_read(ADDR_TOF, 0x0096, 2, d, 2) == 0) {
+        tof = (uint16)((d[0] << 8) | d[1]);
+        tof_t = ms;
+    }
+    tof_w8(0x0086, 0x01);                               /* ready for the next */
+}
+
+/* the candle is in the beam if the reading is clearly shorter than the floor */
+uint8 tof_sees_candle(void)
+{
+    return tof_valid && (ms - tof_t) < 400u && tof < floor_mm - 60;
+}
+
+/* ---------- Camera: HUSKYLENS 2 protocol V2 over I2C ----------
+ * packet = 55 AA cmd algo len data... checksum (sum of all bytes before it)
+ * GET_RESULT 0x01 -> INFO 0x1B (total boxes) -> one BLOCK 0x1C per box
+ * BLOCK data: [0] id, [2..3] x, [4..5] y, [6..7] w, [8..9] h (low byte first)
+ * The camera hands out its reply 16 bytes per I2C read.                 */
+uint8 pkt[64];  uint8 pkt_len = 0;
+uint8 chunk[16]; uint8 chunk_pos = 16;
+
+void cam_send(uint8 cmd, const uint8 *data, uint8 len)
+{
+    uint8 p[24], n = 0, sum = 0, i;
+    p[n++] = 0x55; p[n++] = 0xAA; p[n++] = cmd; p[n++] = 0; p[n++] = len;
+    for (i = 0; i < len; i++) p[n++] = data[i];
+    for (i = 0; i < n; i++) sum += p[i];
+    p[n++] = sum;
+    chunk_pos = 16;             /* forget anything old */
+    pkt_len = 0;
+    i2c_write(ADDR_CAM, 0, 0, p, n);
+}
+
+/* collect bytes until a whole packet of type `want` arrives (1) or timeout (0) */
+uint8 cam_wait(uint8 want, uint32 timeout)
+{
+    uint32 t0 = ms;
+    uint8 c, sum, i;
+    while (ms - t0 < timeout) {
+        if (chunk_pos >= 16) {
+            if (i2c_read(ADDR_CAM, 0, 0, chunk, 16)) continue;
+            chunk_pos = 0;
+        }
+        while (chunk_pos < 16) {
+            c = chunk[chunk_pos++];
+            if (pkt_len == 0 && c != 0x55) continue;
+            if (pkt_len == 1 && c != 0xAA) { pkt_len = 0; continue; }
+            pkt[pkt_len++] = c;
+            if (pkt_len >= 6 && pkt_len == pkt[4] + 6) {        /* whole packet */
+                sum = 0;
+                for (i = 0; i < pkt_len - 1; i++) sum += pkt[i];
+                pkt_len = 0;
+                if (sum == pkt[pkt[4] + 5] && pkt[2] == want) return 1;
+            }
+            if (pkt_len >= sizeof(pkt)) pkt_len = 0;
+        }
+    }
+    return 0;
+}
+
+/* 1 if the camera's address answers on the I2C bus at all */
+uint8 cam_on_bus(void)
+{
+    uint8 s = I2C_MasterSendStart(ADDR_CAM, I2C_WRITE_XFER_MODE);
+    I2C_MasterSendStop();
+    return s == I2C_MSTR_NO_ERROR;
+}
+
+/* Say hello (KNOCK) and wait for the reply. The camera can take a few
+ * seconds after power-up before it answers, so wait up to wait_ms per try. */
+int cam_init(int tries_max, uint32 wait_ms)
+{
+    uint8 d[14] = { 0 };
+    int tries;
+    for (tries = 0; tries < tries_max; tries++) {
+        cam_send(0x00, d, 14);                          /* KNOCK */
+        if (cam_wait(0x1A, wait_ms)) {
+            if (CAM_ALGO_ID) {                          /* switch app */
+                d[0] = CAM_ALGO_ID;
+                cam_send(0x0A, d, 14);
+                cam_wait(0x1A, 2000);
+                CyDelay(1500);
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Ask for boxes. If we are already following a candle, keep the box
+ * nearest the last x; otherwise take the widest (closest) one.        */
+void cam_read(void)
+{
+    int total, i, x, w, best_score = 99999, score;
+    cam_send(0x01, 0, 0);                               /* GET_RESULT */
+    if (!cam_wait(0x1B, 150)) return;
+    total = pkt[11] | (pkt[12] << 8);
+    cam_n = 0;
+    for (i = 0; i < total && i < 8; i++) {
+        if (!cam_wait(0x1C, 40)) break;
+        x = (int16)(pkt[7] | (pkt[8] << 8));
+        w = (int16)(pkt[11] | (pkt[12] << 8));
+        if (w < 6) continue;                            /* too small to trust */
+        cam_n++;
+        score = cam_have ? abs(x - cam_x) : -w;
+        if (score < best_score) { best_score = score; cam_x = x; cam_w = w; }
+    }
+    if (cam_n > 0) {
+        cam_err = CAM_X_SIGN * (cam_x - (int)center);
+        cam_have = 1;
+        cam_t = ms;
+    }
+}
+
+uint8 cam_fresh(void) { return cam_have && (ms - cam_t) < LOST_MS; }
+
+/* ============================== MAIN ============================== */
 int main(void)
 {
-    char rx_buf[80];
-    uint8_t rx_len = 0;
-    uint8_t overflow = 0;
-    char c;
-    
-    char *name;
-    char *arg;
-    char *end;
-    
-    float values[3];
-    uint8_t valid;
-    uint8_t i;
-    
-    uint32_t last_rx_ms = 0;
-    uint8_t moving = 0;
-    
-    CyGlobalIntEnable; /* Enable global interrupts. */
- 
-    UART_Start();
-    
-    PWM_1_Start();
-    PWM_2_Start();
-    PWM_3_Start();
-    moveRobot(0, 0, 0);
-    
-    isr_tick_StartEx(Tick_ISR);
-    Timer_Start();
+    /* general */
+    uint8 armed = 0, log_on = 0, btn_last = 1, btn;
+    int state = S_LOOK, prev_state = -1;
+    uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
+    uint8 seen = 0, said_hold = 0;
+    int ir_yes = 0, ir_n = 0, tries = 0, done = 0;
+    /* control */
+    float w_cmd = 0, vx = 0, e, d, dt;
+    float yaw_prev = 0, dist_prev = 0, dist_i = 0;
+    uint32 yaw_t = 0, dist_t = 0;
+    /* XBee */
+    char c, rx_buf[32], *name, *arg, *end;
+    uint8 rx_len = 0, ok, a;
+    float value;
+    int m;
 
-    for(;;)
+    /* ---------- start-up ---------- */
+    CyGlobalIntEnable;
+    CySysTickStart();
+    CySysTickSetCallback(0u, tick);
+    UART_Start();
+    UART_SPK_Start();
+    LCD_Start();
+    PWM_1_Start(); PWM_2_Start(); PWM_3_Start();
+    stop();
+    fan_Write(0);
+    I2C_Start();
+    lcd("Candle robot", "starting...");
+    CyDelay(1200);                                  /* speaker + sensors boot */
+    at("AT+PROMPT=OFF"); at("AT+AMP=ON"); at("AT+PLAYMODE=3");
+    speaker_volume();
+    tof_ok = tof_init();
+    ir_ok  = ir_init();
+    cam_ok = cam_init(3, 2000);                     /* up to 6 s while it boots */
+    sprintf(msg, "ToF%c IR%c Cam%c", tof_ok ? '+' : '-', ir_ok ? '+' : '-', cam_ok ? '+' : '-');
+    lcd("DISARMED", msg);
+    xbee("\r\nCandle robot ready, DISARMED. Type show.\r\n");
+    if (!cam_ok) xbee(cam_on_bus() ? "Camera is on the bus but not answering yet (still booting?). Retrying every 3 s.\r\n"
+                                   : "Camera not on the I2C bus: check protocol = I2C, SDA/SCL, ground. Retrying every 3 s.\r\n");
+    xbee(msg); xbee("\r\n");
+    say(CLIP_READY);
+
+    for (;;)
     {
-        // XBEE 
-        if (UART_GetRxBufferSize() > 0)
-        {
+        /* ---------------- 1. SW2: toggle arm/disarm ---------------- */
+        /* Software debounce: a new press only counts if the pin went from
+         * released to pressed AND the last change was over 250 ms ago, so
+         * contact bounce on press or release can't toggle it twice. */
+        btn = Button_Read();
+        if (btn != btn_last && (ms - t_btn) < 250u) btn = btn_last;   /* still bouncing */
+        if (btn != btn_last) t_btn = ms;
+        if (btn == 0 && btn_last == 1) {            /* pressed */
+            if (armed) {
+                armed = 0;
+                stop(); fan_Write(0);
+                xbee("DISARMED\r\n");
+            } else {
+                armed = 1;
+                state = S_LOOK; prev_state = -1;
+                t_search = ms; seen = 0; done = 0; cam_have = 0;
+                xbee("ARMED\r\nt_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
+                say(CLIP_SEARCHING);
+            }
+        }
+        btn_last = btn;
+
+        /* ---------------- 2. XBee input ---------------------------- */
+        if (UART_GetRxBufferSize() > 0) {
             c = UART_GetChar();
-            
-            // emergency stop
-            if (c == '!')
-            {
-                moveRobot(0, 0, 0);
-                moving = 0;
+            if (c == 'x') {                         /* kill switch */
                 rx_len = 0;
-                overflow = 1;
-            }
-            // command complete
-            else if (c == '\n' || c == '\r')
-            {
-                if (rx_len > 0 && !overflow)
-                {
-                    rx_buf[rx_len] = '\0';
-                    
-                    name = strtok(rx_buf, " ");
-                    valid = 0;
-                    
-                    if (name != NULL && strcmp(name, "move") == 0)
-                    {
-                        valid = 1;
-                        
-                        // extract vx, vy, rot
-                        for (i = 0; i < 3; i++)
-                        {
-                            arg = strtok(NULL, " ");
-                            if (arg == NULL)
-                            {
-                                valid = 0;
-                                break;
-                            }
-                            
-                            values[i] = (float)strtod(arg, &end);
-                            
-                            if (end == arg || *end != '\0' ||
-                                !isfinite(values[i]) ||
-                                fabsf(values[i]) > 1.0f)
-                            {
-                                valid = 0;
-                                break;
-                            }
+                armed = 0;
+                stop(); fan_Write(0);
+                xbee("KILL SWITCH\r\n");
+            } else if (c != '\r' && c != '\n') {    /* collect chars */
+                if (rx_len < sizeof(rx_buf) - 1) rx_buf[rx_len++] = c;
+                else { rx_len = 0; xbee("Command too long\r\n"); }
+            } else if (rx_len > 0) {                /* Enter: run it */
+                rx_buf[rx_len] = '\0';
+                rx_len = 0;
+                name = strtok(rx_buf, " ");
+                arg = strtok(NULL, " ");
+                value = 0;
+                end = arg;
+                if (arg != NULL) value = (float)strtod(arg, &end);
+                ok = (arg != NULL && end != arg);
+
+                if (name == NULL) {
+                    /* blank line */
+                } else if (strcmp(name, "show") == 0) {
+                    if (ir_ok) ir_read();                   /* fresh IR numbers */
+                    sprintf(msg, "mode=%d ykp=%.2f ykd=%.2f dkp=%.2f dki=%.2f dkd=%.2f\r\n", mode, ykp, ykd, dkp, dki, dkd);
+                    xbee(msg);
+                    sprintf(msg, "target=%.0f floor=%.0f delta=%.0f center=%.0f cruise=%.0f vol=%.0f\r\n", target, floor_mm, delta, center, cruise, vol);
+                    xbee(msg);
+                    sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
+                            tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
+                    xbee(msg);
+                } else if (armed) {
+                    xbee("Disarm first\r\n");
+                } else if (strcmp(name, "log") == 0) {
+                    log_on = !log_on;
+                    xbee(log_on ? "log on\r\nt_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n" : "log off\r\n");
+                } else if (strcmp(name, "scan") == 0) {
+                    for (a = 0x08; a < 0x78; a++) {
+                        if (I2C_MasterSendStart(a, I2C_WRITE_XFER_MODE) == I2C_MSTR_NO_ERROR) {
+                            sprintf(msg, "found 0x%02X\r\n", a);
+                            xbee(msg);
                         }
-                        
-                        // reject extras
-                        if (valid && strtok(NULL, " ") != NULL)
-                            valid = 0;
+                        I2C_MasterSendStop();
                     }
-                    
-                    if (valid)
-                    {
-                        moveRobot(values[0], values[1], values[2]);
-                        last_rx_ms = millis;
-                        moving = (values[0] != 0 || values[1] != 1 ||
-                                  values[2] != 0);
+                    xbee("scan done (should see 29 ToF, 50 camera, 69 IR)\r\n");
+                } else if (strcmp(name, "spin") == 0) {
+                    say(CLIP_SPIN_LEFT); moveRobot(0, 0, 500); CyDelay(1200); stop();
+                } else if (strcmp(name, "fwd") == 0) {
+                    say(CLIP_FORWARD); moveRobot(500, 0, 0); CyDelay(1200); stop();
+                } else if (strcmp(name, "side") == 0) {
+                    say(CLIP_STRAFE); moveRobot(0, 500, 0); CyDelay(1200); stop();
+                } else if (strcmp(name, "fan") == 0) {
+                    say(CLIP_FAN_ON); fan_Write(1); CyDelay(2000); fan_Write(0);
+                } else if (strcmp(name, "calfloor") == 0) {
+                    floor_mm = tof;
+                    sprintf(msg, "floor = %.0f\r\n", floor_mm); xbee(msg);
+                } else if (strcmp(name, "caltarget") == 0) {
+                    target = tof;
+                    sprintf(msg, "target = %.0f\r\n", target); xbee(msg);
+                } else if (strcmp(name, "cam") == 0) {
+                    sprintf(msg, "camera on I2C bus: %s, protocol reply: ", cam_on_bus() ? "yes" : "NO");
+                    xbee(msg);
+                    cam_ok = cam_init(1, 2000);
+                    xbee(cam_ok ? "yes\r\n" : "NO\r\n");
+                } else if (strcmp(name, "calx") == 0) {
+                    if (cam_n == 0) xbee("No candle, cannot cal\r\n");
+                    else { center = cam_x; sprintf(msg, "center = %.0f\r\n", center); xbee(msg); }
+                } else {
+                    /* name <value> commands, with allowed ranges */
+                    if (!ok) {}
+                    else if (strcmp(name, "mode") == 0 && value >= 1 && value <= 3) mode = (int)value;
+                    else if (strcmp(name, "say") == 0 && value >= 1 && value < CLIP_COUNT) say((int)value);
+                    else if (strcmp(name, "motor") == 0 && value >= 1 && value <= 3) {
+                        m = (int)value - 1;
+                        say(CLIP_MOTOR1 + m);
+                        setMotor(m + 1, 600);  CyDelay(1000);
+                        setMotor(m + 1, -600); CyDelay(1000);
+                        setMotor(m + 1, 0);
                     }
+                    else if (strcmp(name, "ykp") == 0 && value >= 0 && value <= 20) ykp = value;
+                    else if (strcmp(name, "ykd") == 0 && value >= 0 && value <= 5) ykd = value;
+                    else if (strcmp(name, "dkp") == 0 && value >= 0 && value <= 20) dkp = value;
+                    else if (strcmp(name, "dki") == 0 && value >= 0 && value <= 10) dki = value;
+                    else if (strcmp(name, "dkd") == 0 && value >= 0 && value <= 5) dkd = value;
+                    else if (strcmp(name, "target") == 0 && value >= 30 && value <= 2000) target = value;
+                    else if (strcmp(name, "floor") == 0 && value >= 30 && value <= 4000) floor_mm = value;
+                    else if (strcmp(name, "delta") == 0 && value >= 5 && value <= 500) delta = value;
+                    else if (strcmp(name, "center") == 0 && value >= 0 && value <= 640) center = value;
+                    else if (strcmp(name, "cruise") == 0 && value >= 0 && value <= 1000) cruise = value;
+                    else if (strcmp(name, "vol") == 0 && value >= 0 && value <= 30) { vol = value; speaker_volume(); }
+                    else ok = 0;
+
+                    if (ok) { sprintf(msg, "%s = %.2f\r\n", name, value); xbee(msg); }
+                    else xbee("Invalid command\r\n");
                 }
-                
-                rx_len = 0;
-                overflow = 0;
             }
-            // command in progress
-            else if (!overflow)
+        }
+
+        /* ---------------- 3. Read sensors -------------------------- */
+        if (!cam_ok && !armed && ms - t_cam > 3000u) {     /* camera late? keep trying */
+            t_cam = ms;
+            cam_ok = cam_init(1, 1000);
+            if (cam_ok) { xbee("Camera connected\r\n"); say(CLIP_CAM_OK); }
+        }
+        if (tof_ok) tof_read();
+        if (cam_ok) cam_read();
+        if (ir_ok && (ms - t_ir) >= 100u &&
+            (log_on || (armed && (state == S_IRCHECK || state == S_VERIFY)))) {
+            t_ir = ms;
+            ok = ir_read();
+            /* vote only on frames after things settle: 0.3 s after stopping,
+             * 1 s after the fan (smoke and hot air) */
+            if (ok && armed && ((state == S_IRCHECK && ms - t_state > 300u) ||
+                          (state == S_VERIFY  && ms - t_state > 1000u))) {
+                ir_n++;                             /* count frames for the vote */
+                ir_yes += ir_flame;
+            }
+        }
+
+        /* ---------------- 4. Mission state machine ------------------ */
+        w_cmd = 0; vx = 0;
+        if (armed)
+        {
+            if (state != prev_state) {              /* just entered a state */
+                prev_state = state;
+                t_state = ms;
+                t_ok = 0;
+                ir_yes = 0; ir_n = 0;
+                yaw_t = 0; dist_t = 0; dist_i = 0;
+            }
+
+            /* heading loop (PD): pixels from center -> rotation, used while
+             * aligning and approaching */
+            if ((state == S_ALIGN || state == S_APPROACH) && cam_fresh()) {
+                e = (float)cam_err;
+                dt = (ms - yaw_t) / 1000.0f;
+                d = (yaw_t && dt > 0 && dt < 0.5f) ? (e - yaw_prev) / dt : 0;
+                yaw_prev = e; yaw_t = ms;
+                w_cmd = clampf(-ykp * e - ykd * d, -YAW_MAX, YAW_MAX);
+            }
+
+            switch (state)
             {
-                if (rx_len < sizeof(rx_buf) - 1)
-                {
-                    rx_buf[rx_len++] = c;
+            case S_LOOK:                            /* stopped, wait for 2 frames with a candle */
+                stop();
+                if (cam_n > 0) seen++; else seen = 0;
+                if (seen >= 2) { say(CLIP_FOUND); state = S_ALIGN; }
+                else if (ms - t_search > GIVE_UP_MS) { say(CLIP_GIVE_UP); armed = 0; xbee("GAVE UP\r\n"); }
+                else if (ms - t_state > LOOK_MS) state = S_TURN;
+                break;
+
+            case S_TURN:                            /* short turn burst */
+                moveRobot(0, 0, SEARCH_TURN);
+                if (ms - t_state > TURN_MS) { stop(); seen = 0; state = S_LOOK; }
+                break;
+
+            case S_ALIGN:                           /* rotate until centered */
+                if (!cam_fresh()) { stop(); say(CLIP_LOST); t_search = ms; state = S_LOOK; break; }
+                moveRobot(0, 0, w_cmd);
+                if (abs(cam_err) <= ALIGN_TOL_PX) { if (!t_ok) t_ok = ms; } else t_ok = 0;
+                if (mode != 1 && t_ok && ms - t_ok > 400u) {      /* mode 1 keeps tracking */
+                    stop();
+                    if (mode == 2) { say(CLIP_APPROACHING); state = S_APPROACH; }
+                    else { say(CLIP_CHECKING_FLAME); state = S_IRCHECK; }
                 }
-                else
-                {
-                    overflow = 1;
+                break;
+
+            case S_IRCHECK:                         /* stopped, vote on ~1 s of IR frames */
+                stop();
+                if (ms - t_state > IR_CHECK_MS && !talking()) {
+                    if (ir_n > 0 && 2 * ir_yes >= ir_n) { say(CLIP_FLAME_YES); state = S_APPROACH; }
+                    else { say(CLIP_ALREADY_OUT); state = S_BACKUP; }
                 }
+                break;
+
+            case S_APPROACH:                        /* camera cruise, then ToF PID */
+                if (tof_sees_candle()) {
+                    e = (float)tof - target;        /* + = too far */
+                    dt = (ms - dist_t) / 1000.0f;
+                    d = 0;
+                    if (dist_t && dt > 0 && dt < 0.5f) {
+                        d = (e - dist_prev) / dt;
+                        dist_i = (absf(e) < DIST_I_ZONE) ? clampf(dist_i + dki * e * dt, -DIST_I_MAX, DIST_I_MAX) : 0;
+                    }
+                    dist_prev = e; dist_t = ms;
+                    vx = clampf(dkp * e + dist_i + dkd * d, -DIST_MAX, DIST_MAX);
+                    if (absf(e) <= DIST_TOL_MM) { if (!t_ok) t_ok = ms; } else t_ok = 0;
+                } else if (cam_fresh()) {
+                    vx = cruise; dist_t = 0; t_ok = 0;
+                } else {
+                    stop(); say(CLIP_LOST); t_search = ms; state = S_LOOK; break;
+                }
+                moveRobot(vx, 0, w_cmd);
+                if (t_ok && ms - t_ok > HOLD_MS) {
+                    if (mode == 2) {                /* approach test: keep holding */
+                        if (!said_hold) { say(CLIP_IN_POSITION); said_hold = 1; }
+                    } else {
+                        stop(); tries = 0;
+                        say(CLIP_BLOWING); state = S_BLOW;
+                    }
+                } else said_hold = 0;
+                break;
+
+            case S_BLOW:                            /* fan on for BLOW_MS after the voice */
+                stop();
+                if (talking()) { t_state = ms; break; }
+                fan_Write(1);
+                if (ms - t_state > BLOW_MS) { fan_Write(0); tries++; say(CLIP_VERIFYING); state = S_VERIFY; }
+                break;
+
+            case S_VERIFY:                          /* IR vote again */
+                stop();
+                if (ms - t_state > VERIFY_MS && !talking()) {
+                    if (ir_n > 0 && 2 * ir_yes < ir_n) {
+                        say_wait(CLIP_FLAME_OUT);
+                        done++;
+                        if (CANDLES && done >= CANDLES) { say(CLIP_ALL_DONE); state = S_DONE; }
+                        else { say(CLIP_BACKING_UP); state = S_BACKUP; }
+                    } else if (tries < BLOW_TRIES) { say(CLIP_STILL_LIT); state = S_BLOW; }
+                    else { say(CLIP_BACKING_UP); state = S_BACKUP; }
+                }
+                break;
+
+            case S_BACKUP:                          /* back up, then turn away */
+                vx = -cruise;
+                moveRobot(vx, 0, 0);
+                if (ms - t_state > 900u) state = S_TURNAWAY;
+                break;
+
+            case S_TURNAWAY:
+                moveRobot(0, 0, SEARCH_TURN);
+                if (ms - t_state > 1400u) { stop(); cam_have = 0; seen = 0; t_search = ms; say(CLIP_NEXT); state = S_LOOK; }
+                break;
+
+            case S_DONE:
+            default:
+                stop();
+                armed = 0;
+                xbee("DONE\r\n");
+                break;
             }
-            
-            // watchdog to stop if key not pressed
-            if (moving && (uint32_t)(millis - last_rx_ms) >= WATCHDOG_MS)
-            {
-                moveRobot(0, 0, 0);
-                moving = 0;
-            }
+        }
+
+        /* ---------------- 5. Telemetry + LCD ------------------------ */
+        if (armed || log_on) {
+            sprintf(msg, "%lu,%s,%d,%d,%d,%d,%u,%d,%d,%d,%d,%d,%d\r\n",
+                    (unsigned long)ms, armed ? STATE_NAME[state] : "-",
+                    cam_n, cam_x, cam_w, cam_err, tof, tof_valid,
+                    ir_max, ir_avg, ir_flame, (int)vx, (int)w_cmd);
+            xbee(msg);
+        }
+        if (ms - t_lcd > 250u) {                    /* LCD 4 times a second */
+            t_lcd = ms;
+            sprintf(msg, "x%d t%u f%d", cam_n ? cam_x : -1, tof, ir_flame);
+            lcd(armed ? STATE_NAME[state] : "DISARMED", msg);
         }
     }
 }

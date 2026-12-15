@@ -39,7 +39,7 @@ def get_motion():
         keys = pressed.copy()
 
     # +X forward, +Y left, +rot CCW
-    vx = int("w" in keys) - int("s" in keys)
+    vx = int("s" in keys) - int("w" in keys)
     vy = int("d" in keys) - int("a" in keys)
     rot = int("e" in keys) - int("q" in keys)
 
