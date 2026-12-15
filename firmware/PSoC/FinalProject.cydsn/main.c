@@ -35,6 +35,7 @@
  * Lit boxes that sit next to each other are one group. The robot sweeps
  * a full turn first, remembers the most lit candles it saw in one group,
  * then turns until it sees a group that big and goes to that one first.
+ * The IR array decides when the flame is out (camera only as a backup).
  * If a full turn sees nothing lit, it drives to a new spot along a gentle
  * arc and sweeps again (up to MAX_ROAMS times).
  * Unlit candles are ignored. The IR array only checks that the flame is
@@ -1146,13 +1147,16 @@ int main(void)
                  * flame and box jitter doesn't make the robot twitch */
                 if (cam_fresh() && abs(one_err) > ALIGN_TOL_PX) moveRobot(0, 0, clampf(w_cmd, -BLOW_YAW_MAX, BLOW_YAW_MAX));
                 else stop();
-                /* out = IR sees no flame AND the camera hasn't seen a lit
-                 * candle for 0.6 s; or the safety time limit */
-                if ((ms - t_state > BLOW_MIN_MS && ir_clear >= CLEAR_FRAMES && ms - lit_near_t > 600u)
+                /* out = the IR sees no flame for CLEAR_FRAMES in a row. The IR
+                 * decides; the camera is only the backup if the IR isn't working.
+                 * Or the safety time limit. */
+                if ((ms - t_state > BLOW_MIN_MS &&
+                     (ir_ok ? ir_clear >= CLEAR_FRAMES : ms - lit_near_t > 600u))
                     || ms - t_state > BLOW_MAX_MS) {
                     fan_Write(0); stop(); tries++;
                     sprintf(msg, "> fan off after %lu ms (%s)\r\n", (unsigned long)(ms - t_state),
-                            ms - t_state <= BLOW_MAX_MS ? "IR and camera: no flame" : "time limit"); xbee(msg);
+                            ms - t_state > BLOW_MAX_MS ? "time limit" : (ir_ok ? "IR: no flame" : "camera: no flame")); xbee(msg);
+                    if (ms - lit_near_t < 600u) xbee("> note: camera still sees lit, going by the IR\r\n");
                     say(CLIP_VERIFYING); state = S_VERIFY;
                 }
                 break;
@@ -1160,7 +1164,8 @@ int main(void)
             case S_VERIFY:                          /* IR vote again */
                 stop();
                 if (ms - t_state > VERIFY_MS && !talking()) {
-                    if (ir_n > 0 && 2 * ir_yes < ir_n && ms - lit_near_t > 600u) {   /* IR and camera agree */
+                    /* IR vote decides; camera only if there were no good IR frames */
+                    if (ir_n > 0 ? 2 * ir_yes < ir_n : ms - lit_near_t > 600u) {
                         say_wait(CLIP_FLAME_OUT);
                         done++; false_lit = 0;
                         say(CLIP_BACKING_UP); state = S_BACKUP;
