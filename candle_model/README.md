@@ -1,13 +1,36 @@
-# Candle detector v2 (tealights + glass votives)
+# Candle detector v3 (lit / unlit) for HUSKYLENS 2
 
-Same single class `candle`, retrained on the old tealight footage plus five new videos of the glass votive candles (IMG_5254 to IMG_5258, lit and unlit). Boxes cover the bright wax top of each candle, the same convention as the tealights.
+YOLOv8n, 320 x 320 input, two classes:
 
-- Model: YOLOv8n, 320 x 320, fine-tuned from v1 for 30 epochs.
-- Dataset: 417 train / 59 val images (162 new votive frames reviewed and added).
-- Held-out results: votives found in nearly every frame, misses were mostly candles cut off at the frame edge or far-away tight clusters. Old tealight test frames still detected at 0.57 to 0.93. No false positives on the no-candle glare frames.
+| Class | Name | HUSKYLENS ID (expected) |
+|---|---|---|
+| 0 | `lit` | 1 |
+| 1 | `unlit` | 2 |
 
-## Package and install (Windows)
-1. Run HUSKYLENS2_Package_Generator.exe. Select `best.onnx` and this `candle_data` folder. App name: `Candle-Detection-2`.
-2. On the camera, uninstall the old Candle-Detection app if you want only one (Model Installation menu), or keep both and compare.
-3. Copy the generated ZIP unchanged into `Huskylens\storage\installation_package`, unplug, restart the camera.
-4. Model Installation -> Local Installation.
+The firmware assumes these IDs (`CAM_ID_LIT 1`, `CAM_ID_UNLIT 2` in main.c). After installing, type `ids` over the XBee with a lit and an unlit candle in view to confirm them.
+
+## Files
+
+- `best.onnx`: the model for the Package Generator (opset 12, static 320 input).
+- `best.pt`: PyTorch weights, for retraining.
+- `candle_data/`: the training set in YOLO format (651 train / 102 val images). The Package Generator needs this folder too.
+
+## Make the install package (Windows PC)
+
+1. Run `HUSKYLENS2_Package_Generator.exe`, data source **YOLO**.
+2. **Dataset Folder** → `candle_data`. **ONNX Model** → `best.onnx`.
+3. Check the auto-detected settings: input size 320, **2 classes**.
+4. **App Name** → `Candle-Detection-3`, then **Start**.
+5. Copy the ZIP to `Huskylens/storage/installation_package` on the camera, then **Model Installation → Local Installation**, and open the new app.
+
+## How it was made
+
+- Started from the v2 single-class model (tealights and glass votives).
+- Relabeled every old box as lit or unlit. Lit candles have a visible flame and a warm glow in the wax, unlit ones have a dark wick and neutral white wax. A color rule sorted the clear cases and every uncertain box was checked by eye. Blurry boxes that could not be judged were dropped with their frame.
+- Added 279 frames from IMG_3538 to IMG_3541 (groups of 1 to 3 votives, lit and unlit, demo floor): 559 lit and 441 unlit boxes.
+- Fine-tuned for 27 epochs with hue augmentation turned down, so the warm color of a lit candle is not trained away.
+
+## Results (held-out frames, last 15% of each new video plus the old validation set)
+
+- mAP50 0.98 (lit 0.996, unlit 0.97).
+- At confidence 0.5: 117 of 118 lit candles found, none called unlit. 159 of 172 unlit found, 2 called lit, 11 missed (mostly small, far candles).
