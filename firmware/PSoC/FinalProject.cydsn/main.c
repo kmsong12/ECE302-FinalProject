@@ -303,7 +303,7 @@ int   sweep_ms = 12000;
 int   lit_ms = 800;
 int   scan_step = 400;     /* search: turn this many ms ...                   */
 int   scan_look = 0;       /* ... then stop and look this many ms (0 = just spin slowly) */
-int   creep_ms = 700;      /* after the camera stop line, creep forward this
+int   creep_ms = 350;      /* after the camera stop line, creep forward this
                               long so the fan is close enough               */        /* a lit group must stay lit this long (robot stopped)
                               before it counts                                 */     /* time for one full turn at scan_speed (time it)  */
 int   camsign = 1;
@@ -1371,7 +1371,7 @@ int main(void)
 
             case S_TURNAWAY:                /* short pause, then a gentle turn */
                 if (ms - t_state < 500u) { stop(); break; }
-                moveRobot(0, 0, TURNAWAY_SPEED);
+                moveRobot(0, 0, scan_speed);         /* same slow speed as the search */
                 if (ms - t_state > 2000u) {
                     stop(); cam_have = 0; t_search = ms;
                     if (false_lit >= 2) {           /* keeps finding candles that are out */
