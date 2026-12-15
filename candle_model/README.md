@@ -18,7 +18,7 @@ The firmware assumes these IDs (`CAM_ID_LIT 1`, `CAM_ID_UNLIT 2` in main.c). Aft
 ## Make the install package (Windows PC)
 
 1. Run `HUSKYLENS2_Package_Generator.exe`, data source **YOLO**.
-2. **Dataset Folder** → `candle_data`. **ONNX Model** → `best.onnx`.
+2. For **Dataset Folder**, select `candle_model/candle_data`. Check that this folder directly contains `data.yaml`, `images/`, and `labels/`. For **ONNX Model**, select `candle_model/best.onnx`.
 3. Check the auto-detected settings: input size 320, **2 classes**.
 4. **App Name** → `Candle-Detection-3`, then **Start**.
 5. Copy the ZIP to `Huskylens/storage/installation_package` on the camera, then **Model Installation → Local Installation**, and open the new app.

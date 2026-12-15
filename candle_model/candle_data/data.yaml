@@ -1,6 +1,5 @@
 path: .
 train: images/train
 val: images/val
-names:
-  0: lit
-  1: unlit
+nc: 2
+names: ['lit', 'unlit']
