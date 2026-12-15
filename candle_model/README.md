@@ -1,36 +1,27 @@
-# Candle detector v3 (lit / unlit) for HUSKYLENS 2
+# Candle detector v4 (lit / unlit) for HUSKYLENS 2
 
-YOLOv8n, 320 x 320 input, two classes:
+YOLOv8n, 320 x 320 input, two classes: `lit` (0) and `unlit` (1). The robot reads the class name from each box, so no IDs need to be learned on the camera.
 
-| Class | Name | HUSKYLENS ID (expected) |
-|---|---|---|
-| 0 | `lit` | 1 |
-| 1 | `unlit` | 2 |
+## What changed from v3
 
-The firmware assumes these IDs (`CAM_ID_LIT 1`, `CAM_ID_UNLIT 2` in main.c). After installing, type `ids` over the XBee with a lit and an unlit candle in view to confirm them.
+v3 relied heavily on the warm color of a lit candle. With a blue tint like the camera's bench image it missed almost every candle. v4 was fine-tuned from v3 on the same tealight and votive data plus a color-shifted copy of every training image (cooler white balance, brighter and darker), so it has to recognize the flame itself.
+
+| Held-out frames (118 lit, 172 unlit) | v3 lit found | v3 unlit found | v4 lit found | v4 unlit found |
+|---|---|---|---|---|
+| Normal color | 117 | 159 | 117 | 157 |
+| Blue tint | 4 | 6 | 115 | 144 |
+
+Real lit candles score 0.78 to 0.88 (10th percentile to median). Most wrong "lit" boxes score lower, so set the app's confidence threshold to about **0.6**.
 
 ## Files
 
-- `best.onnx`: the model for the Package Generator (opset 12, static 320 input).
-- `best.pt`: PyTorch weights, for retraining.
-- `candle_data/`: the training set in YOLO format (651 train / 102 val images). The Package Generator needs this folder too.
+- `best.onnx`: for the Package Generator (opset 12, static 320 input).
+- `best.pt`: PyTorch weights for retraining.
+- `candle_data/`: the dataset (the Package Generator needs this folder).
 
 ## Make the install package (Windows PC)
 
 1. Run `HUSKYLENS2_Package_Generator.exe`, data source **YOLO**.
-2. For **Dataset Folder**, select `candle_model/candle_data`. Check that this folder directly contains `data.yaml`, `images/`, and `labels/`. For **ONNX Model**, select `candle_model/best.onnx`.
-3. Check the auto-detected settings: input size 320, **2 classes**.
-4. **App Name** → `Candle-Detection-3`, then **Start**.
-5. Copy the ZIP to `Huskylens/storage/installation_package` on the camera, then **Model Installation → Local Installation**, and open the new app.
-
-## How it was made
-
-- Started from the v2 single-class model (tealights and glass votives).
-- Relabeled every old box as lit or unlit. Lit candles have a visible flame and a warm glow in the wax, unlit ones have a dark wick and neutral white wax. A color rule sorted the clear cases and every uncertain box was checked by eye. Blurry boxes that could not be judged were dropped with their frame.
-- Added 279 frames from IMG_3538 to IMG_3541 (groups of 1 to 3 votives, lit and unlit, demo floor): 559 lit and 441 unlit boxes.
-- Fine-tuned for 27 epochs with hue augmentation turned down, so the warm color of a lit candle is not trained away.
-
-## Results (held-out frames, last 15% of each new video plus the old validation set)
-
-- mAP50 0.98 (lit 0.996, unlit 0.97).
-- At confidence 0.5: 117 of 118 lit candles found, none called unlit. 159 of 172 unlit found, 2 called lit, 11 missed (mostly small, far candles).
+2. **Dataset Folder** → `candle_data`. **ONNX Model** → `best.onnx`. Check: input 320, 2 classes.
+3. **App Name** → `Candle-Detection-4`, then **Start**.
+4. Copy the ZIP to `Huskylens/storage/installation_package`, then **Model Installation → Local Installation**, open the app, and set the threshold to about 0.6.
