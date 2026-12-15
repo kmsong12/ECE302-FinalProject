@@ -292,7 +292,7 @@ float floor_mm = 600;      /* ToF reading with nothing in front               */
 float delta = 120;          /* flame if hottest pixel >= average + delta (0.1 C) */
 float center = 338;        /* camera x of a candle dead ahead of the fan      */
 float cruise = 350;        /* top forward speed while approaching             */
-float ytarget = 439;       /* camera y of the candle's bottom edge at 6 in
+float ytarget = 415;       /* camera y of the candle's bottom edge at 6 in
                               (0 = top of the image, 480 = bottom)           */
 float vol = 25;
 int   mode = 3;
