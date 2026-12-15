@@ -4,9 +4,8 @@
  *
  * Hardware (TopDesign.cysch):
  *   Motors     PWM_1..3 (period 999) + M1..M3_INA / _INB   (unchanged)
- *   I2C        "I2C" master 100 kbps, shared bus:
- *                HUSKYLENS 2 camera 0x50, VL53L1X ToF 0x29,
- *                AMG8833 IR 0x69
+ *   I2C        VL53L1X ToF 0x29 and AMG8833 IR 0x69, 100 kbps
+ *   I2C_CAM    HUSKYLENS 2 0x50, sda_cam P4[3], scl_cam P4[5]
  *   Speaker    "UART_SPK" 115200, Tx P4[1] -> DFPlayer Pro RX,
  *                                 Rx P4[0] <- DFPlayer Pro TX (not used yet)
  *   Fan        "fan" digital out P5[0] -> MOSFET board SIG
@@ -506,6 +505,20 @@ uint8 tof_sees_candle(void)
 uint8 pkt[64];  uint8 pkt_len = 0;
 uint8 chunk[16]; uint8 chunk_pos = 16;
 
+/* HUSKYLENS uses raw transfers without a register address. */
+static int cam_read_chunk(void)
+{
+    uint8 i;
+    if (I2C_CAM_MasterSendStart(ADDR_CAM, I2C_CAM_READ_XFER_MODE) != I2C_CAM_MSTR_NO_ERROR) {
+        I2C_CAM_MasterSendStop();
+        return -1;
+    }
+    for (i = 0; i < sizeof chunk; i++)
+        chunk[i] = I2C_CAM_MasterReadByte(i == sizeof chunk - 1 ? I2C_CAM_NAK_DATA : I2C_CAM_ACK_DATA);
+    I2C_CAM_MasterSendStop();
+    return 0;
+}
+
 void cam_send(uint8 cmd, const uint8 *data, uint8 len)
 {
     uint8 p[24], n = 0, sum = 0, i;
@@ -515,7 +528,11 @@ void cam_send(uint8 cmd, const uint8 *data, uint8 len)
     p[n++] = sum;
     chunk_pos = 16;             /* forget anything old */
     pkt_len = 0;
-    i2c_write(ADDR_CAM, 0, 0, p, n);
+    if (I2C_CAM_MasterSendStart(ADDR_CAM, I2C_CAM_WRITE_XFER_MODE) == I2C_CAM_MSTR_NO_ERROR) {
+        for (i = 0; i < n; i++)
+            if (I2C_CAM_MasterWriteByte(p[i]) != I2C_CAM_MSTR_NO_ERROR) break;
+    }
+    I2C_CAM_MasterSendStop();
 }
 
 /* collect bytes until a whole packet of type `want` arrives (1) or timeout (0) */
@@ -525,7 +542,7 @@ uint8 cam_wait(uint8 want, uint32 timeout)
     uint8 c, sum, i;
     while (ms - t0 < timeout) {
         if (chunk_pos >= 16) {
-            if (i2c_read(ADDR_CAM, 0, 0, chunk, 16)) continue;
+            if (cam_read_chunk()) continue;
             chunk_pos = 0;
         }
         while (chunk_pos < 16) {
@@ -548,9 +565,9 @@ uint8 cam_wait(uint8 want, uint32 timeout)
 /* 1 if the camera's address answers on the I2C bus at all */
 uint8 cam_on_bus(void)
 {
-    uint8 s = I2C_MasterSendStart(ADDR_CAM, I2C_WRITE_XFER_MODE);
-    I2C_MasterSendStop();
-    return s == I2C_MSTR_NO_ERROR;
+    uint8 s = I2C_CAM_MasterSendStart(ADDR_CAM, I2C_CAM_WRITE_XFER_MODE);
+    I2C_CAM_MasterSendStop();
+    return s == I2C_CAM_MSTR_NO_ERROR;
 }
 
 /* Say hello (KNOCK) and wait for the reply. The camera can take a few
@@ -631,6 +648,7 @@ int main(void)
     stop();
     fan_Write(0);
     I2C_Start();
+    I2C_CAM_Start();
     lcd("Candle robot", "starting...");
     CyDelay(1200);                                  /* speaker + sensors boot */
     at("AT+PROMPT=OFF"); at("AT+AMP=ON"); at("AT+PLAYMODE=3");
@@ -642,7 +660,7 @@ int main(void)
     lcd("DISARMED", msg);
     xbee("\r\nCandle robot ready, DISARMED. Type show.\r\n");
     if (!cam_ok) xbee(cam_on_bus() ? "Camera is on the bus but not answering yet (still booting?). Retrying every 3 s.\r\n"
-                                   : "Camera not on the I2C bus: check protocol = I2C, SDA/SCL, ground. Retrying every 3 s.\r\n");
+                                   : "Camera not on I2C_CAM: check protocol = I2C, sda_cam/scl_cam, ground. Retrying every 3 s.\r\n");
     xbee(msg); xbee("\r\n");
     say(CLIP_READY);
 
@@ -710,12 +728,20 @@ int main(void)
                 } else if (strcmp(name, "scan") == 0) {
                     for (a = 0x08; a < 0x78; a++) {
                         if (I2C_MasterSendStart(a, I2C_WRITE_XFER_MODE) == I2C_MSTR_NO_ERROR) {
-                            sprintf(msg, "found 0x%02X\r\n", a);
+                            sprintf(msg, "I2C found 0x%02X\r\n", a);
                             xbee(msg);
                         }
                         I2C_MasterSendStop();
                     }
-                    xbee("scan done (should see 29 ToF, 50 camera, 69 IR)\r\n");
+                    for (a = 0x08; a < 0x78; a++) {
+                        uint8 status = I2C_CAM_MasterSendStart(a, I2C_CAM_WRITE_XFER_MODE);
+                        I2C_CAM_MasterSendStop();
+                        if (status == I2C_CAM_MSTR_NO_ERROR) {
+                            sprintf(msg, "I2C_CAM found 0x%02X\r\n", a);
+                            xbee(msg);
+                        }
+                    }
+                    xbee("scan done (I2C: 29 ToF, 69 IR; I2C_CAM: 50 camera)\r\n");
                 } else if (strcmp(name, "spin") == 0) {
                     say(CLIP_SPIN_LEFT); moveRobot(0, 0, 500); CyDelay(1200); stop();
                 } else if (strcmp(name, "fwd") == 0) {
@@ -731,7 +757,7 @@ int main(void)
                     target = tof;
                     sprintf(msg, "target = %.0f\r\n", target); xbee(msg);
                 } else if (strcmp(name, "cam") == 0) {
-                    sprintf(msg, "camera on I2C bus: %s, protocol reply: ", cam_on_bus() ? "yes" : "NO");
+                    sprintf(msg, "camera on I2C_CAM: %s, protocol reply: ", cam_on_bus() ? "yes" : "NO");
                     xbee(msg);
                     cam_ok = cam_init(1, 2000);
                     xbee(cam_ok ? "yes\r\n" : "NO\r\n");
