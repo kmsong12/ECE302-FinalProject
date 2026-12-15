@@ -35,6 +35,8 @@
  * Lit boxes that sit next to each other are one group. The robot sweeps
  * a full turn first, remembers the most lit candles it saw in one group,
  * then turns until it sees a group that big and goes to that one first.
+ * If a full turn sees nothing lit, it drives to a new spot along a gentle
+ * arc and sweeps again (up to MAX_ROAMS times).
  * Unlit candles are ignored. The IR array only checks that the flame is
  * out after blowing.
  *
@@ -63,7 +65,8 @@
  *   center                camera x of a candle dead ahead
  *   cruise                forward speed before the ToF sees the candle
  *   vol                   speaker volume 0..30
- *   minduty               smallest PWM compare that turns a wheel (0..600)
+ *   minduty               smallest PWM compare that moves the robot (0..900)
+ *   maxduty               PWM compare at full speed (100..999)
  *   steps                 turn+look bursts in one full turn (4..100)
  *   camsign               1 or -1: flip if mode 1 turns away from the candle
  *   litmin                ignore "lit" boxes with a score below this (0 = off)
@@ -217,7 +220,6 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 };
 
 /* ===================== CALIBRATE FOR YOUR ROBOT ===================== */
-#define MAX_PWM         650     /* top PWM compare the motors get (of 999)    */
 #define M1_SIGN        -1       /* flip to -1 if that wheel fights "spin"     */
 #define M2_SIGN        -1
 #define M3_SIGN        -1
@@ -232,10 +234,17 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define ADDR_CAM        0x50
 #define ADDR_IR         0x69
 
-#define SEARCH_TURN     380     /* rotation command while searching           */
-#define TURN_MS         250     /* turn burst ...                             */
+#define SEARCH_TURN     550     /* rotation command while searching           */
+#define TURN_MS         300     /* turn burst ...                             */
 #define LOOK_MS         350     /* ... then stop and look                     */
-#define GIVE_UP_MS      60000u
+#define GIVE_UP_MS      240000u /* overall search limit                      */
+#define ROAM_MS         1500u   /* drive to a new spot after a sweep that saw no
+                                   lit candle: 1.5 s, then 1 s longer each time,
+                                   so the moves spiral outward ...            */
+#define ROAM_TURN       60      /* ... curving slightly                       */
+#define ROAM_SPEED      600     /* forward speed while moving to a new spot   */
+#define MAX_ROAMS       5       /* give up after this many moves (only 2 once a
+                                   candle has been blown out: probably done)  */
 #define LOST_MS         900u    /* candle not seen this long = lost           */
 #define ALIGN_TOL_PX    25
 #define USE_TOF         0       /* 0 = stop by where the candle's bottom edge
@@ -273,7 +282,8 @@ float ytarget = 400;       /* camera y of the candle's bottom edge at 6 in
                               (0 = top of the image, 480 = bottom)           */
 float vol = 25;
 int   mode = 3;
-int   min_duty = 180;      /* smallest PWM compare that turns a wheel on the floor */
+int   min_duty = 300;      /* smallest PWM compare that moves the robot on the floor */
+int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
 int   scan_steps = 24;     /* turn+look bursts in one full turn (count them)  */
 int   camsign = 1;
 int   litmin = 0;          /* lit box must have score >= this (byte 1 of the box
@@ -281,9 +291,9 @@ int   litmin = 0;          /* lit box must have score >= this (byte 1 of the box
 
 /* ============================ STATE ================================== */
 enum { S_LOOK, S_TURN, S_ALIGN, S_APPROACH, S_BLOW, S_VERIFY,
-       S_BACKUP, S_TURNAWAY, S_DONE };
+       S_BACKUP, S_TURNAWAY, S_ROAM, S_DONE };
 const char *STATE_NAME[] = { "LOOK", "TURN", "ALIGN", "APPROACH",
-                             "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "DONE" };
+                             "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "ROAM", "DONE" };
 
 volatile uint32 ms = 0;           /* 1 ms clock from SysTick */
 char msg[100];
@@ -354,7 +364,7 @@ int i2c_read(uint8 addr, uint16 reg, uint8 reg_len, uint8 *d, uint8 n)
 /* ---------- Motors ----------
  * speed -1000..1000 (+ = INA high, - = INB high). Any nonzero speed gets
  * at least min_duty so slow commands from the control loops still move
- * the wheel; 1000 -> MAX_PWM.                                          */
+ * the wheel; 1000 -> max_duty.                                          */
 void setMotor(uint8 motor, float speed)
 {
     const int sign[3] = { M1_SIGN, M2_SIGN, M3_SIGN };
@@ -365,10 +375,10 @@ void setMotor(uint8 motor, float speed)
 
     if (speed > 15) {               /* cw  */
         ina = 1; inb = 0;
-        pwm = (uint16)(min_duty + speed * (MAX_PWM - min_duty) / 1000);
+        pwm = (uint16)(min_duty + speed * (max_duty - min_duty) / 1000);
     } else if (speed < -15) {       /* ccw */
         ina = 0; inb = 1;
-        pwm = (uint16)(min_duty - speed * (MAX_PWM - min_duty) / 1000);
+        pwm = (uint16)(min_duty - speed * (max_duty - min_duty) / 1000);
     } else {                        /* stop */
         ina = 0; inb = 0;
         pwm = 0;
@@ -742,7 +752,7 @@ int main(void)
     int state = S_LOOK, prev_state = -1;
     uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
     uint8 said_hold = 0;
-    int scan_step = 0, scan_best = 0, scan_phase = 0, look_best = 0, frame_prev = 0;
+    int scan_step = 0, scan_best = 0, scan_phase = 0, look_best = 0, frame_prev = 0, roams = 0;
     int ir_yes = 0, ir_n = 0, ir_clear = 0, tries = 0, done = 0;
     /* control */
     float w_cmd = 0, vx = 0, e, d, dt;
@@ -799,7 +809,7 @@ int main(void)
                 armed = 1;
                 state = S_LOOK; prev_state = -1;
                 t_search = ms; done = 0; cam_have = 0;
-                scan_step = 0; scan_best = 0; scan_phase = 0; look_best = 0; frame_prev = 0;
+                scan_step = 0; scan_best = 0; scan_phase = 0; look_best = 0; frame_prev = 0; roams = 0;
                 xbee("ARMED\r\nt_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
                 say(CLIP_SEARCHING);
             }
@@ -838,7 +848,7 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d steps=%d camsign=%d ytarget=%d litmin=%d\r\n", min_duty, scan_steps, camsign, (int)ytarget, litmin);
+                    sprintf(msg, "minduty=%d maxduty=%d steps=%d camsign=%d ytarget=%d litmin=%d\r\n", min_duty, max_duty, scan_steps, camsign, (int)ytarget, litmin);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -912,7 +922,8 @@ int main(void)
                         setMotor(m + 1, 0);
                     }
                     else if (strcmp(name, "litmin") == 0 && value >= 0 && value <= 255) litmin = (int)value;
-                    else if (strcmp(name, "minduty") == 0 && value >= 0 && value <= 600) min_duty = (int)value;
+                    else if (strcmp(name, "minduty") == 0 && value >= 0 && value <= 900) min_duty = (int)value;
+                    else if (strcmp(name, "maxduty") == 0 && value >= 100 && value <= 999) max_duty = (int)value;
                     else if (strcmp(name, "steps") == 0 && value >= 4 && value <= 100) scan_steps = (int)value;
                     else if (strcmp(name, "camsign") == 0 && (value == 1 || value == -1)) camsign = (int)value;
                     else if (strcmp(name, "ykp") == 0 && value >= 0 && value <= 20) ykp = value;
@@ -999,7 +1010,7 @@ int main(void)
                 if (look_best > 0 && (look_best >= MAX_GROUP ||
                                       (scan_phase == 1 && look_best >= scan_best))) {
                     sprintf(msg, "GOING TO GROUP OF %d LIT\r\n", look_best); xbee(msg);
-                    say(CLIP_FOUND); cam_have = 0; state = S_ALIGN;
+                    say(CLIP_FOUND); cam_have = 0; roams = 0; state = S_ALIGN;
                 } else if (ms - t_search > GIVE_UP_MS) {
                     say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP); armed = 0; xbee("GAVE UP\r\n");
                 } else {
@@ -1007,7 +1018,16 @@ int main(void)
                     sprintf(msg, "> %s step %d, lit group now %d, best %d\r\n",
                             scan_phase ? "seek" : "sweep", scan_step, look_best, scan_best); xbee(msg);
                     if (scan_phase == 0 && scan_step >= scan_steps) {
-                        if (scan_best == 0 && done > 0) { say(CLIP_ALL_DONE); state = S_DONE; break; }
+                        if (scan_best == 0) {           /* nothing lit seen from here */
+                            if (roams < (done ? 2 : MAX_ROAMS)) {   /* move somewhere new, sweep again */
+                                roams++; scan_step = 0;
+                                sprintf(msg, "> nothing lit here, moving (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
+                                state = S_ROAM; break;
+                            }
+                            say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP);
+                            xbee(done ? "ALL OUT\r\n" : "GAVE UP\r\n");
+                            state = S_DONE; break;
+                        }
                         scan_phase = 1; scan_step = 0;
                         sprintf(msg, "SWEEP DONE, BEST GROUP %d LIT\r\n", scan_best); xbee(msg);
                     } else if (scan_phase == 1 && scan_step >= 2 * scan_steps) {
@@ -1016,6 +1036,11 @@ int main(void)
                     }
                     state = S_TURN;
                 }
+                break;
+
+            case S_ROAM:                            /* drive along a gentle arc */
+                moveRobot(ROAM_SPEED, 0, ROAM_TURN);
+                if (ms - t_state > ROAM_MS + 1000u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; state = S_LOOK; }
                 break;
 
             case S_TURN:                            /* short turn burst */
