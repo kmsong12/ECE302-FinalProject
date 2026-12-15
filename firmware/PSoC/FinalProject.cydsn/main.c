@@ -259,6 +259,7 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define DIST_MAX        420.0f
 #define DIST_I_ZONE     60.0f   /* only integrate this close to the target    */
 #define DIST_I_MAX      210.0f  /* integral limit                             */
+#define IR_CHECK_MS     1000u   /* up-close IR check before blowing           */
 #define VERIFY_MS       2200u   /* after blowing: 1 s for smoke to clear + look */
 #define BLOW_MIN_MS     1500u   /* fan on at least this long                  */
 #define BLOW_MAX_MS     15000u  /* safety limit: fan off after this no matter what */
@@ -278,15 +279,15 @@ float dkd = 0.3f;
 float target = 230;        /* ToF reading with the candle 6 in from the wheel */
 float floor_mm = 600;      /* ToF reading with nothing in front               */
 float delta = 60;          /* flame if hottest pixel >= average + delta (0.1 C) */
-float center = 420;        /* camera x of a candle dead ahead of the fan      */
+float center = 338;        /* camera x of a candle dead ahead of the fan      */
 float cruise = 350;        /* top forward speed while approaching             */
-float ytarget = 400;       /* camera y of the candle's bottom edge at 6 in
+float ytarget = 319;       /* camera y of the candle's bottom edge at 6 in
                               (0 = top of the image, 480 = bottom)           */
 float vol = 25;
 int   mode = 3;
-int   min_duty = 300;      /* smallest PWM compare that moves the robot on the floor */
+int   min_duty = 180;      /* smallest PWM compare that moves the robot on the floor */
 int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
-float scan_speed = 400;    /* turn command while searching (smooth spin)      */
+float scan_speed = 150;    /* turn command while searching (smooth spin)      */
 int   sweep_ms = 8000;
 int   lit_ms = 600;        /* a lit group must stay lit this long (robot stopped)
                               before it counts                                 */     /* time for one full turn at scan_speed (time it)  */
@@ -298,9 +299,9 @@ int   litmin = 0;          /* lit box must have score >= this (byte 1 of the box
 
 /* ============================ STATE ================================== */
 enum { S_LOOK, S_ALIGN, S_APPROACH, S_BLOW, S_VERIFY,
-       S_BACKUP, S_TURNAWAY, S_ROAM, S_DONE };
+       S_BACKUP, S_TURNAWAY, S_ROAM, S_CHECK, S_DONE };
 const char *STATE_NAME[] = { "SEARCH", "ALIGN", "APPROACH",
-                             "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "ROAM", "DONE" };
+                             "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "ROAM", "CHECK", "DONE" };
 
 volatile uint32 ms = 0;           /* 1 ms clock from SysTick */
 char msg[160];
@@ -478,7 +479,9 @@ void speaker_volume(void)
     at(msg);
 }
 
-/* ---------- IR: AMG8833, 64 pixels of 12-bit, 0.25 C per count ---------- */
+/* ---------- IR: AMG8833, 64 pixels of 12-bit, 0.25 C per count ----------
+ * ir_max = average of the 4 hottest pixels (steadier than 1 pixel, works
+ * with the funnel). Flame if ir_max - ir_avg >= delta.                  */
 int ir_init(void)
 {
     uint8 v = 0x00;
@@ -499,7 +502,7 @@ uint16 ir_bad = 0;                  /* frames thrown away (shown by "show") */
 int ir_read(void)
 {
     uint8 raw[128];
-    int i, t, sum = 0, hi = -999;
+    int i, j, t, sum = 0, top[4] = { -999, -999, -999, -999 };
     for (i = 0; i < 8; i++)
         if (i2c_read(ADDR_IR, 0x80 + 16 * i, 1, raw + 16 * i, 16)) { ir_bad++; return 0; }
     for (i = 0; i < 64; i++) {
@@ -508,9 +511,10 @@ int ir_read(void)
         t = t * 5 / 2;                        /* 0.25 C steps -> 0.1 C */
         if (t < 0 || t > 3000) { ir_bad++; return 0; }   /* glitch */
         sum += t;
-        if (t > hi) hi = t;
+        for (j = 0; j < 4; j++)               /* keep the 4 hottest pixels */
+            if (t > top[j]) { int k; for (k = 3; k > j; k--) top[k] = top[k - 1]; top[j] = t; break; }
     }
-    ir_max = hi;
+    ir_max = (top[0] + top[1] + top[2] + top[3]) / 4;   /* average of the 4 hottest */
     ir_avg = sum / 64;
     ir_flame = (ir_max - ir_avg) >= delta;
     return 1;
@@ -989,13 +993,14 @@ int main(void)
         if (tof_ok) tof_read();
         if (cam_ok) cam_read();
         if (ir_ok && (ms - t_ir) >= 100u &&
-            (log_on || (armed && (state == S_BLOW || state == S_VERIFY)))) {
+            (log_on || (armed && (state == S_CHECK || state == S_BLOW || state == S_VERIFY)))) {
             t_ir = ms;
             ok = ir_read();
             /* vote only on frames 1 s after the fan (smoke and hot air) */
             if (ok && armed && state == S_BLOW)       /* count no-flame frames in a row */
                 ir_clear = ir_flame ? 0 : ir_clear + 1;
-            if (ok && armed && state == S_VERIFY && ms - t_state > 1000u) {
+            if (ok && armed && ((state == S_VERIFY && ms - t_state > 1000u) ||
+                                (state == S_CHECK && ms - t_state > 200u))) {
                 ir_n++;                             /* count frames for the vote */
                 ir_yes += ir_flame;
             }
@@ -1111,8 +1116,8 @@ int main(void)
                 if (!USE_TOF) {                     /* distance from the camera: box bottom */
                     if (!cam_fresh()) {
                         stop();
-                        if (ms - unlit_near_t < 1000u) {        /* up close it reads unlit */
-                            xbee("> close up it is unlit\r\n"); say(CLIP_ALREADY_OUT); false_lit++; state = S_BACKUP;
+                        if (absf(ytarget - (float)cam_bot) < 80.0f) {  /* lost it up close: ask the IR */
+                            xbee("> lost it up close, checking with the IR\r\n"); state = S_CHECK;
                         } else { say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; }
                         break;
                     }
@@ -1146,12 +1151,8 @@ int main(void)
                 if (t_ok && ms - t_ok > HOLD_MS) {
                     if (mode == 2) {                /* approach test: keep holding */
                         if (!said_hold) { say(CLIP_IN_POSITION); said_hold = 1; }
-                    } else if (ms - lit_near_t > 1000u) {   /* final check up close */
-                        stop(); xbee("> close up no lit candle in front\r\n");
-                        say(CLIP_ALREADY_OUT); false_lit++; state = S_BACKUP;
                     } else {
-                        stop(); tries = 0;
-                        say(CLIP_BLOWING); state = S_BLOW;
+                        stop(); state = S_CHECK;    /* IR makes the lit/unlit call up close */
                     }
                 } else said_hold = 0;
                 break;
@@ -1187,6 +1188,18 @@ int main(void)
                             ms - t_state > BLOW_MAX_MS ? "time limit" : (ir_ok ? "IR: no flame" : "camera: no flame")); xbee(msg);
                     if (ms - lit_near_t < 600u) xbee("> note: camera still sees lit, going by the IR\r\n");
                     say(CLIP_VERIFYING); state = S_VERIFY;
+                }
+                break;
+
+            case S_CHECK:                           /* up close: is it really lit? IR decides */
+                stop();
+                if (ms - t_state > IR_CHECK_MS) {
+                    if (ir_ok ? (ir_n > 0 && 2 * ir_yes >= ir_n) : (ms - lit_near_t < 600u)) {
+                        tries = 0; say(CLIP_BLOWING); state = S_BLOW;
+                    } else {
+                        xbee("> IR sees no flame up close\r\n");
+                        say(CLIP_ALREADY_OUT); false_lit++; target_one = 0; state = S_BACKUP;
+                    }
                 }
                 break;
 
