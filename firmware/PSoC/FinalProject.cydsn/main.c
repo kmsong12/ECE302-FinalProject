@@ -71,6 +71,7 @@
  *   sweepms               ms for one full turn at scanspeed (time it once)
  *   camsign               1 or -1: flip if mode 1 turns away from the candle
  *   litmin                ignore "lit" boxes with a score below this (0 = off)
+ *   edge                  ignore boxes this many px from the left/right edge
  *
  * Calibration values are XBee settings so nothing needs reflashing. When
  * they are final, type show and copy the numbers into the defaults below.
@@ -286,6 +287,8 @@ int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
 float scan_speed = 400;    /* turn command while searching (smooth spin)      */
 int   sweep_ms = 8000;     /* time for one full turn at scan_speed (time it)  */
 int   camsign = 1;
+int   edge_px = 60;          /* ignore boxes this close to the left/right edge
+                              of the image (lit/unlit is unreliable there)   */
 int   litmin = 0;          /* lit box must have score >= this (byte 1 of the box
                               data, see "ids"; 0 = off)                       */           /* -1 if mode 1 turns away from the candle         */
 
@@ -296,7 +299,7 @@ const char *STATE_NAME[] = { "SEARCH", "ALIGN", "APPROACH",
                              "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "ROAM", "DONE" };
 
 volatile uint32 ms = 0;           /* 1 ms clock from SysTick */
-char msg[100];
+char msg[160];
 
 /* sensors (filled in section 3 of the main loop) */
 uint8  tof_ok = 0, ir_ok = 0, cam_ok = 0;
@@ -312,6 +315,7 @@ int    cam_best = 0;            /* most lit candles in one group, last frame */
 int    cam_lit = 0, cam_unlit = 0;   /* box counts in the last frame        */
 uint8  cam_new = 0;             /* 1 = a new frame arrived                  */
 uint32 lit_near_t = 0;          /* last time a lit box was in front of the fan */
+uint32 unlit_near_t = 0;        /* last time an unlit box was in front of it   */
 int    box_n = 0, box_id[8], box_x[8], box_w[8], box_c[8], box_b[8], box_q[8];   /* last frame, for "ids" */
 char   box_name[8][9];
 
@@ -697,6 +701,8 @@ void cam_read(void)
         box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_c[box_n] = t; box_b[box_n] = b;
         box_text(pkt[4], box_name[box_n]); box_n++;
         if (w < 6) continue;                            /* too small to trust */
+        if (x < edge_px || x > 640 - edge_px) { box_c[box_n - 1] += 10; continue; }   /* at the edge */
+        if (t == 2 && abs(x - (int)center) < NEAR_PX) unlit_near_t = ms;
         if (t == 1) {
             cam_lit++;
             if (abs(x - (int)center) < NEAR_PX) lit_near_t = ms;
@@ -752,7 +758,7 @@ int main(void)
     int state = S_LOOK, prev_state = -1;
     uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
     uint8 said_hold = 0;
-    int scan_best = 0, scan_phase = 0, frame_prev = 0, roams = 0;
+    int scan_best = 0, scan_phase = 0, frame_prev = 0, roams = 0, false_lit = 0;
     uint32 t_sweep = 0;
     int ir_yes = 0, ir_n = 0, ir_clear = 0, tries = 0, done = 0;
     /* control */
@@ -810,7 +816,7 @@ int main(void)
                 armed = 1;
                 state = S_LOOK; prev_state = -1;
                 t_search = ms; done = 0; cam_have = 0;
-                scan_best = 0; scan_phase = 0; frame_prev = 0; roams = 0; t_sweep = ms;
+                scan_best = 0; scan_phase = 0; frame_prev = 0; roams = 0; false_lit = 0; t_sweep = ms;
                 xbee("ARMED\r\nt_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
                 say(CLIP_SEARCHING);
             }
@@ -849,7 +855,7 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin);
+                    sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d edge=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin, edge_px);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -901,7 +907,7 @@ int main(void)
                     sprintf(msg, "%d boxes\r\n", box_n); xbee(msg);
                     for (m = 0; m < box_n; m++) {
                         sprintf(msg, "  %s  id %d  score %d  name \"%s\"  x %d  w %d  bottom %d\r\n",
-                                box_c[m] == 1 ? "LIT  " : (box_c[m] == 2 ? "unlit" : "?    "),
+                                box_c[m] >= 10 ? "edge " : (box_c[m] == 1 ? "LIT  " : (box_c[m] == 2 ? "unlit" : "?    ")),
                                 box_id[m], box_q[m], box_name[m], box_x[m], box_w[m], box_b[m]); xbee(msg);
                     }
                 } else if (strcmp(name, "caly") == 0) {
@@ -922,6 +928,7 @@ int main(void)
                         setMotor(m + 1, -600); CyDelay(1000);
                         setMotor(m + 1, 0);
                     }
+                    else if (strcmp(name, "edge") == 0 && value >= 0 && value <= 250) edge_px = (int)value;
                     else if (strcmp(name, "litmin") == 0 && value >= 0 && value <= 255) litmin = (int)value;
                     else if (strcmp(name, "minduty") == 0 && value >= 0 && value <= 900) min_duty = (int)value;
                     else if (strcmp(name, "maxduty") == 0 && value >= 100 && value <= 999) max_duty = (int)value;
@@ -1054,7 +1061,11 @@ int main(void)
             case S_APPROACH:
                 if (!USE_TOF) {                     /* distance from the camera: box bottom */
                     if (!cam_fresh()) {
-                        stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; break;
+                        stop();
+                        if (ms - unlit_near_t < 1000u) {        /* up close it reads unlit */
+                            xbee("> close up it is unlit\r\n"); say(CLIP_ALREADY_OUT); false_lit++; state = S_BACKUP;
+                        } else { say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; }
+                        break;
                     }
                     e = ytarget - (float)cam_bot;   /* + = too far (bottom still above the target line) */
                     dt = (ms - dist_t) / 1000.0f;
@@ -1086,6 +1097,9 @@ int main(void)
                 if (t_ok && ms - t_ok > HOLD_MS) {
                     if (mode == 2) {                /* approach test: keep holding */
                         if (!said_hold) { say(CLIP_IN_POSITION); said_hold = 1; }
+                    } else if (ms - lit_near_t > 1000u) {   /* final check up close */
+                        stop(); xbee("> close up no lit candle in front\r\n");
+                        say(CLIP_ALREADY_OUT); false_lit++; state = S_BACKUP;
                     } else {
                         stop(); tries = 0;
                         say(CLIP_BLOWING); state = S_BLOW;
@@ -1118,7 +1132,7 @@ int main(void)
                 if (ms - t_state > VERIFY_MS && !talking()) {
                     if (ir_n > 0 && 2 * ir_yes < ir_n && ms - lit_near_t > 600u) {   /* IR and camera agree */
                         say_wait(CLIP_FLAME_OUT);
-                        done++;
+                        done++; false_lit = 0;
                         say(CLIP_BACKING_UP); state = S_BACKUP;
                     } else if (tries < BLOW_TRIES) { say(CLIP_STILL_LIT); state = S_BLOW; }
                     else { say(CLIP_BACKING_UP); state = S_BACKUP; }
@@ -1134,7 +1148,13 @@ int main(void)
             case S_TURNAWAY:
                 moveRobot(0, 0, SEARCH_TURN);
                 if (ms - t_state > 1400u) {
-                    stop(); cam_have = 0; t_search = ms; say(CLIP_NEXT);
+                    stop(); cam_have = 0; t_search = ms;
+                    if (false_lit >= 2) {           /* keeps finding candles that are out */
+                        say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP);
+                        xbee(done ? "ALL OUT\r\n" : "GAVE UP\r\n");
+                        state = S_DONE; break;
+                    }
+                    say(CLIP_NEXT);
                     scan_best = 0; scan_phase = 0; t_sweep = ms;   /* new sweep */
                     state = S_LOOK;
                 }
