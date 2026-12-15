@@ -250,6 +250,7 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define VERIFY_MS       2200u   /* after blowing: 1 s for smoke to clear + look */
 #define BLOW_MIN_MS     1500u   /* fan on at least this long                  */
 #define BLOW_MAX_MS     15000u  /* safety limit: fan off after this no matter what */
+#define BLOW_YAW_MAX    250.0f  /* gentler turning while blowing              */
 #define CLEAR_FRAMES    5       /* IR frames in a row with no flame = it's out
                                    (10 frames/s, so 0.5 s)                    */
 #define BLOW_TRIES      3
@@ -1068,7 +1069,10 @@ int main(void)
                                      stay centered on the candles that are still lit */
                 if (talking()) { stop(); t_state = ms; ir_clear = 0; break; }
                 fan_Write(1);
-                if (cam_fresh()) moveRobot(0, 0, w_cmd);   /* re-center on what's still lit */
+                /* re-aim only if the lit candle nearest the fan is clearly off to
+                 * the side (dead zone), and gently, so the fan's wind making the
+                 * flame and box jitter doesn't make the robot twitch */
+                if (cam_fresh() && abs(one_err) > ALIGN_TOL_PX) moveRobot(0, 0, clampf(w_cmd, -BLOW_YAW_MAX, BLOW_YAW_MAX));
                 else stop();
                 if ((ms - t_state > BLOW_MIN_MS && ir_clear >= CLEAR_FRAMES) || ms - t_state > BLOW_MAX_MS) {
                     fan_Write(0); stop(); tries++;
