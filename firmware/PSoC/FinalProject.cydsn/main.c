@@ -21,7 +21,7 @@
  * Linker > General > Enable Float printf = True
  *
  * Arm/disarm:
- *   SW2 toggles. 'x' over XBee always disarms (kill switch).
+ *   SW2 toggles. 'x' typed at the start of a line disarms at once (kill switch).
  *   Armed = run the selected mode. Disarmed = motors and fan off.
  *
  * Modes (choose with "mode <n>" while disarmed):
@@ -59,6 +59,12 @@
  *   center                camera x of a candle dead ahead
  *   cruise                forward speed before the ToF sees the candle
  *   vol                   speaker volume 0..30
+ *   minduty               smallest PWM compare that turns a wheel (0..600)
+ *   steps                 turn+look bursts in one full turn (4..100)
+ *   camsign               1 or -1: flip if mode 1 turns away from the candle
+ *
+ * Calibration values are XBee settings so nothing needs reflashing. When
+ * they are final, type show and copy the numbers into the defaults below.
  *
  * Telemetry, one line per loop (armed, or log on):
  *   t_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd
@@ -207,25 +213,15 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 
 /* ===================== CALIBRATE FOR YOUR ROBOT ===================== */
 #define MAX_PWM         650     /* top PWM compare the motors get (of 999)    */
-#define MIN_DUTY        180     /* smallest PWM compare that moves a wheel    */
-#define DUTY_SLOPE      0.47f   /* extra compare per command unit, so command
-                                   1000 -> 180 + 470 = 650 = MAX_PWM.
-                                   If you change MIN_DUTY or MAX_PWM, set this
-                                   to (MAX_PWM - MIN_DUTY) / 1000             */
 #define M1_SIGN        -1       /* flip to -1 if that wheel fights "spin"     */
 #define M2_SIGN        -1
 #define M3_SIGN        -1
 /* Wheel layout (looking down, fan/camera = front):
  *   M1 front (under the fan), M2 left of M1, M3 right of M1.
  * The mixing numbers are in moveRobot().                               */
-#define CAM_X_SIGN      1       /* flip to -1 if align turns the wrong way    */
-#define CAM_ALGO_ID     0       /* 0 = use the open app, 128/129 = switch to it */
 #define CAM_ID_LIT      1       /* only used if a box has no class name:       */
 #define CAM_ID_UNLIT    2       /* camera ID of lit / unlit (check with ids)    */
 #define MAX_GROUP       3       /* biggest group on the field: go at once      */
-#define SCAN_STEPS      24      /* turn+look bursts in one sweep, about 360 deg.
-                                   Tune: arm in mode 1 with no candles and
-                                   count bursts for one full turn          */
 
 #define ADDR_TOF        0x29
 #define ADDR_CAM        0x50
@@ -246,7 +242,6 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define VERIFY_MS       2200u   /* after blowing: 1 s for smoke to clear + look */
 #define BLOW_MS         4000u
 #define BLOW_TRIES      3
-#define CANDLES         0       /* 0 = keep going                             */
 
 /* ====================== TUNABLE OVER XBEE =========================== */
 float ykp = 1.2f;          /* heading: pixels -> rotation  */
@@ -261,6 +256,9 @@ float center = 320;        /* camera x of a candle dead ahead of the fan      */
 float cruise = 350;        /* forward speed before the ToF sees the candle    */
 float vol = 25;
 int   mode = 3;
+int   min_duty = 180;      /* smallest PWM compare that turns a wheel on the floor */
+int   scan_steps = 24;     /* turn+look bursts in one full turn (count them)  */
+int   camsign = 1;           /* -1 if mode 1 turns away from the candle         */
 
 /* ============================ STATE ================================== */
 enum { S_LOOK, S_TURN, S_ALIGN, S_APPROACH, S_BLOW, S_VERIFY,
@@ -326,7 +324,7 @@ int i2c_read(uint8 addr, uint16 reg, uint8 reg_len, uint8 *d, uint8 n)
 
 /* ---------- Motors ----------
  * speed -1000..1000 (+ = INA high, - = INB high). Any nonzero speed gets
- * at least MIN_DUTY so slow commands from the control loops still move
+ * at least min_duty so slow commands from the control loops still move
  * the wheel; 1000 -> MAX_PWM.                                          */
 void setMotor(uint8 motor, float speed)
 {
@@ -338,10 +336,10 @@ void setMotor(uint8 motor, float speed)
 
     if (speed > 15) {               /* cw  */
         ina = 1; inb = 0;
-        pwm = (uint16)(MIN_DUTY + speed * DUTY_SLOPE);
+        pwm = (uint16)(min_duty + speed * (MAX_PWM - min_duty) / 1000);
     } else if (speed < -15) {       /* ccw */
         ina = 0; inb = 1;
-        pwm = (uint16)(MIN_DUTY - speed * DUTY_SLOPE);
+        pwm = (uint16)(min_duty - speed * (MAX_PWM - min_duty) / 1000);
     } else {                        /* stop */
         ina = 0; inb = 0;
         pwm = 0;
@@ -600,15 +598,7 @@ int cam_init(int tries_max, uint32 wait_ms)
     int tries;
     for (tries = 0; tries < tries_max; tries++) {
         cam_send(0x00, d, 14);                          /* KNOCK */
-        if (cam_wait(0x1A, wait_ms)) {
-            if (CAM_ALGO_ID) {                          /* switch app */
-                d[0] = CAM_ALGO_ID;
-                cam_send(0x0A, d, 14);
-                cam_wait(0x1A, 2000);
-                CyDelay(1500);
-            }
-            return 1;
-        }
+        if (cam_wait(0x1A, wait_ms)) return 1;
     }
     return 0;
 }
@@ -694,7 +684,7 @@ void cam_read(void)
         cam_n = g_n[best];
         cam_x = g_sum[best] / g_n[best];
         cam_w = g_w[best];
-        cam_err = CAM_X_SIGN * (cam_x - (int)center);
+        cam_err = camsign * (cam_x - (int)center);
         cam_have = 1;
         cam_t = ms;
     }
@@ -777,7 +767,8 @@ int main(void)
         /* ---------------- 2. XBee input ---------------------------- */
         if (UART_GetRxBufferSize() > 0) {
             c = UART_GetChar();
-            if (c == 'x') {                         /* kill switch */
+            if (c == 'x' && rx_len == 0) {          /* kill switch: x as the first key
+                                                       (so "calx" still works) */
                 rx_len = 0;
                 armed = 0;
                 stop(); fan_Write(0);
@@ -802,6 +793,8 @@ int main(void)
                     sprintf(msg, "mode=%d ykp=%.2f ykd=%.2f dkp=%.2f dki=%.2f dkd=%.2f\r\n", mode, ykp, ykd, dkp, dki, dkd);
                     xbee(msg);
                     sprintf(msg, "target=%.0f floor=%.0f delta=%.0f center=%.0f cruise=%.0f vol=%.0f\r\n", target, floor_mm, delta, center, cruise, vol);
+                    xbee(msg);
+                    sprintf(msg, "minduty=%d steps=%d camsign=%d\r\n", min_duty, scan_steps, camsign);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -871,6 +864,9 @@ int main(void)
                         setMotor(m + 1, -600); CyDelay(1000);
                         setMotor(m + 1, 0);
                     }
+                    else if (strcmp(name, "minduty") == 0 && value >= 0 && value <= 600) min_duty = (int)value;
+                    else if (strcmp(name, "steps") == 0 && value >= 4 && value <= 100) scan_steps = (int)value;
+                    else if (strcmp(name, "camsign") == 0 && (value == 1 || value == -1)) camsign = (int)value;
                     else if (strcmp(name, "ykp") == 0 && value >= 0 && value <= 20) ykp = value;
                     else if (strcmp(name, "ykd") == 0 && value >= 0 && value <= 5) ykd = value;
                     else if (strcmp(name, "dkp") == 0 && value >= 0 && value <= 20) dkp = value;
@@ -920,6 +916,9 @@ int main(void)
                 ir_yes = 0; ir_n = 0;
                 yaw_t = 0; dist_t = 0; dist_i = 0;
                 if (state == S_LOOK) { look_best = 0; frame_prev = 0; cam_new = 0; }
+                if (state != S_LOOK && state != S_TURN) {    /* search steps print below */
+                    sprintf(msg, "> %s\r\n", STATE_NAME[state]); xbee(msg);
+                }
             }
 
             /* heading loop (PD): pixels from center -> rotation, used while
@@ -954,11 +953,13 @@ int main(void)
                     say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP); armed = 0; xbee("GAVE UP\r\n");
                 } else {
                     scan_step++;
-                    if (scan_phase == 0 && scan_step >= SCAN_STEPS) {
+                    sprintf(msg, "> %s step %d, lit group now %d, best %d\r\n",
+                            scan_phase ? "seek" : "sweep", scan_step, look_best, scan_best); xbee(msg);
+                    if (scan_phase == 0 && scan_step >= scan_steps) {
                         if (scan_best == 0 && done > 0) { say(CLIP_ALL_DONE); state = S_DONE; break; }
                         scan_phase = 1; scan_step = 0;
                         sprintf(msg, "SWEEP DONE, BEST GROUP %d LIT\r\n", scan_best); xbee(msg);
-                    } else if (scan_phase == 1 && scan_step >= 2 * SCAN_STEPS) {
+                    } else if (scan_phase == 1 && scan_step >= 2 * scan_steps) {
                         scan_step = 0;                  /* never found it again: settle for less */
                         if (scan_best > 1) scan_best--;
                     }
@@ -1022,8 +1023,7 @@ int main(void)
                     if (ir_n > 0 && 2 * ir_yes < ir_n) {
                         say_wait(CLIP_FLAME_OUT);
                         done++;
-                        if (CANDLES && done >= CANDLES) { say(CLIP_ALL_DONE); state = S_DONE; }
-                        else { say(CLIP_BACKING_UP); state = S_BACKUP; }
+                        say(CLIP_BACKING_UP); state = S_BACKUP;
                     } else if (tries < BLOW_TRIES) { say(CLIP_STILL_LIT); state = S_BLOW; }
                     else { say(CLIP_BACKING_UP); state = S_BACKUP; }
                 }
