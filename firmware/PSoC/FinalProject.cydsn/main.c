@@ -301,6 +301,8 @@ int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
 float scan_speed = 150;    /* turn command while searching (smooth spin)      */
 int   sweep_ms = 8000;
 int   lit_ms = 800;
+int   scan_step = 400;     /* search: turn this many ms ...                   */
+int   scan_look = 500;     /* ... then stop and look this many ms (no blur)    */
 int   creep_ms = 700;      /* after the camera stop line, creep forward this
                               long so the fan is close enough               */        /* a lit group must stay lit this long (robot stopped)
                               before it counts                                 */     /* time for one full turn at scan_speed (time it)  */
@@ -798,24 +800,27 @@ uint8 cam_fresh(void) { return cam_have && (ms - cam_t) < LOST_MS; }
 /* ---------- Flame score: one simple rule that weighs both sensors ----------
  * In a judging window, IR% = IR frames showing a flame, CAM% = camera frames
  * with a lit candle in front of the fan.
- *   score = IR%  (the camera is only used if the IR isn't reading)
+ *   score = IR%  (the camera is only used if the IR isn't reading;
+ *   up close before blowing, a clear camera "lit" also counts)
  *   lit if score >= 30   (low on purpose: unsure = still lit)
  * An IR frame shows a flame if (hottest - average) >= delta; set delta
  * with the irlit / irout commands.
  * If either sensor had no frames, the other one alone decides.       */
 int ir_n = 0, ir_yes = 0, cam_vn = 0, cam_vy = 0;
-uint8 judging = 0, cam_new_vote = 0;
+uint8 judging = 0, cam_new_vote = 0, cam_new_any = 0;
 int ir_lit_v = 0, ir_out_v = 0;   /* irlit / irout readings */
 uint8 ir_lit_set = 0, ir_out_set = 0;
 #define LIT_SCORE  30        /* score at or above this = lit (leans "lit")  */
 
 void vote_reset(void) { ir_n = ir_yes = cam_vn = cam_vy = 0; }
 
-int flame_score(void)        /* % of IR frames with a flame; camera only if no IR */
+int use_cam_vote = 0;         /* 1 = up-close check: camera "lit" also counts  */
+int flame_score(void)        /* % of IR frames with a flame (+ camera up close) */
 {
-    if (ir_n) return 100 * ir_yes / ir_n;
-    if (cam_vn) return 100 * cam_vy / cam_vn;
-    return 100;                                 /* no data: assume still lit */
+    int sc = ir_n ? 100 * ir_yes / ir_n : (cam_vn ? 100 * cam_vy / cam_vn : 100);
+    /* up close, before blowing: if the camera clearly sees it lit, blow anyway */
+    if (use_cam_vote && cam_vn && 2 * cam_vy >= cam_vn && sc < LIT_SCORE) sc = LIT_SCORE;
+    return sc;                                  /* no data: assume still lit */
 }
 
 uint8 flame_lit(const char *where)              /* decide, and print why */
@@ -837,6 +842,8 @@ int main(void)
     uint8 said_hold = 0;
     int scan_best = 0, scan_phase = 0, roams = 0, false_lit = 0;
     int confirming = 0, passed = 0, conf_min = 0, conf_heat = 0;
+    int conf_irn = 0, conf_iry = 0, seen_any = 0;
+    uint32 t_step = 0;
     int n_lit_f = 0, n_all_f = 0;
     uint32 t_last_lit = 0;
     uint32 t_conf = 0, t_win = 0, t_far = 0;
@@ -897,7 +904,7 @@ int main(void)
                 armed = 1;
                 state = S_LOOK; prev_state = -1;
                 t_search = ms; done = 0; cam_have = 0;
-                scan_best = 0; scan_phase = 0; roams = 0; false_lit = 0; t_sweep = ms; target_one = 0;
+                scan_best = 0; scan_phase = 0; roams = 0; false_lit = 0; t_sweep = ms; target_one = 0; seen_any = 0;
                 xbee("ARMED\r\nt_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
                 say(CLIP_SEARCHING);
             }
@@ -936,7 +943,7 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d edge=%d littime=%d creep=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin, edge_px, lit_ms, creep_ms);
+                    sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d edge=%d littime=%d creep=%d scanstep=%d scanlook=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin, edge_px, lit_ms, creep_ms, scan_step, scan_look);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -1031,6 +1038,8 @@ int main(void)
                         setMotor(m + 1, -600); CyDelay(1000);
                         setMotor(m + 1, 0);
                     }
+                    else if (strcmp(name, "scanstep") == 0 && value >= 50 && value <= 5000) scan_step = (int)value;
+                    else if (strcmp(name, "scanlook") == 0 && value >= 0 && value <= 5000) scan_look = (int)value;
                     else if (strcmp(name, "creep") == 0 && value >= 0 && value <= 5000) creep_ms = (int)value;
                     else if (strcmp(name, "littime") == 0 && value >= 0 && value <= 5000) lit_ms = (int)value;
                     else if (strcmp(name, "edge") == 0 && value >= 0 && value <= 250) edge_px = (int)value;
@@ -1067,15 +1076,17 @@ int main(void)
             if (cam_ok) { xbee("Camera connected\r\n"); say(CLIP_CAM_OK); }
         }
         if (tof_ok) tof_read();
-        if (cam_ok) { cam_read(); if (cam_new) cam_new_vote = 1; }
+        if (cam_ok) { cam_read(); if (cam_new) { cam_new_vote = 1; cam_new_any = 1; } }
         if (ir_ok && (ms - t_ir) >= 100u &&
             (log_on || (armed && (state == S_CHECK || state == S_BLOW || state == S_VERIFY ||
                                   (state == S_LOOK && confirming))))) {
             t_ir = ms;
             ok = ir_read();
             if (ok && judging) { ir_n++; ir_yes += ir_flame; }       /* flame vote: IR */
-            if (ok && state == S_LOOK && confirming && ir_max - ir_avg > conf_heat)
-                conf_heat = ir_max - ir_avg;                         /* heat of this group */
+            if (ok && state == S_LOOK && confirming) {
+                if (ir_max - ir_avg > conf_heat) conf_heat = ir_max - ir_avg;   /* heat of this group */
+                conf_irn++; conf_iry += ir_flame;                    /* IR flame votes */
+            }
         }
         if (judging && cam_new_vote) {                              /* flame vote: camera */
             cam_new_vote = 0;
@@ -1092,7 +1103,7 @@ int main(void)
                 t_ok = 0;
                 vote_reset(); judging = 0;
                 yaw_t = 0; dist_t = 0; dist_i = 0;
-                if (state == S_LOOK) { cam_new = 0; confirming = 0; passed = 0; }
+                if (state == S_LOOK) { cam_new = 0; confirming = 0; passed = 0; t_step = 0; }
                 if (state != S_LOOK) {              /* the search prints its own lines */
                     sprintf(msg, "> %s\r\n", STATE_NAME[state]); xbee(msg);
                 }
@@ -1120,11 +1131,27 @@ int main(void)
                      * view, so its whole group is in sight */
                     t = (ms - lit_near_t < 30u) ? cam_best : 0;
                 }
+                if (cam_new_any) { cam_new_any = 0; if (cam_lit + cam_unlit > 0) seen_any = 1; }
                 if (!confirming) {
-                    moveRobot(0, 0, scan_speed);
+                    /* turn scan_step ms, then hold still scan_look ms so the camera
+                     * gets sharp frames (it misses candles while turning) */
+                    if (!t_step) t_step = ms;
+                    if (ms - t_step < (uint32)scan_step) moveRobot(0, 0, scan_speed);
+                    else {
+                        stop();
+                        if (ms - t_step >= (uint32)(scan_step + scan_look)) {
+                            t_sweep += (uint32)scan_look;   /* only turning time counts */
+                            t_step = ms;
+                        }
+                    }
                     if (t == 0) passed = 0;         /* the last group has left the middle */
                     if (t > 0 && !passed) {         /* something lit: stop and watch it */
                         stop(); confirming = 1; t_conf = ms; conf_min = t; conf_heat = 0;
+                        conf_irn = 0; conf_iry = 0;
+                        if (ms - t_step >= (uint32)scan_step) {   /* was already looking */
+                            t_sweep += ms - t_step - (uint32)scan_step;
+                        }
+                        t_step = 0;
                         n_lit_f = 1; n_all_f = 1; t_last_lit = ms;
                     }
                 } else {
@@ -1138,10 +1165,16 @@ int main(void)
                         xbee("> not lit, moving on\r\n");
                     } else if (ms - t_conf >= (uint32)lit_ms) {    /* watched long enough */
                         confirming = 0; t_sweep += ms - t_conf;   /* pause doesn't count */
-                        if (2 * n_lit_f < n_all_f) {               /* lit in under half */
-                            xbee("> not lit often enough, moving on\r\n");
+                        /* go if the camera saw it lit in half the frames, or in a
+                         * fifth of them and the IR also felt a flame */
+                        if (!(2 * n_lit_f >= n_all_f ||
+                              (5 * n_lit_f >= n_all_f && conf_iry > 0))) {
+                            sprintf(msg, "> not lit enough (camera %d/%d, IR %d/%d), moving on\r\n",
+                                    n_lit_f, n_all_f, conf_iry, conf_irn); xbee(msg);
+                            passed = 1;                 /* don't stop on this one again */
                             break;
                         }
+                        sprintf(msg, "> camera lit %d/%d, IR flame %d/%d\r\n", n_lit_f, n_all_f, conf_iry, conf_irn); xbee(msg);
                         passed = 1;
                         t = conf_min;
                         /* priority = heat (IR, hottest first) + a little per lit
@@ -1164,10 +1197,16 @@ int main(void)
                 } else if (scan_phase == 0 && ms - t_sweep > (uint32)sweep_ms) {   /* full turn done */
                     if (scan_best == 0) {               /* nothing lit seen from here */
                         stop();
-                        if (roams < (done ? 2 : MAX_ROAMS)) {   /* move somewhere new, sweep again */
+                        if (roams < (done ? 2 : MAX_ROAMS)) {
                             roams++;
-                            sprintf(msg, "> nothing lit here, moving (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
-                            state = S_ROAM; break;
+                            if (!seen_any) {            /* no candles at all: move somewhere new */
+                                sprintf(msg, "> no candles seen here, moving (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
+                                state = S_ROAM; break;
+                            }
+                            /* candles in view but none lit: look again from here */
+                            sprintf(msg, "> candles here but none lit, looking again (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
+                            t_sweep = ms; seen_any = 0; t_step = 0; passed = 0;
+                            break;
                         }
                         say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP);
                         xbee(done ? "ALL OUT\r\n" : "GAVE UP\r\n");
@@ -1183,12 +1222,16 @@ int main(void)
 
             case S_ROAM:                            /* drive along a gentle arc */
                 moveRobot(ROAM_SPEED, 0, ROAM_TURN);
-                if (ms - t_state > ROAM_MS + 500u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; t_sweep = ms; state = S_LOOK; }
+                if (ms - t_state > ROAM_MS + 500u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; t_sweep = ms; seen_any = 0; state = S_LOOK; }
                 break;
 
 
             case S_ALIGN:                           /* rotate until centered */
-                if (!cam_fresh()) { stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; break; }
+                if (!cam_fresh()) {                 /* wait a moment for the first lit frame */
+                    stop();
+                    if (ms - t_state > LOST_MS) { say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; }
+                    break;
+                }
                 moveRobot(0, 0, w_cmd);
                 if (abs(cam_err) <= ALIGN_TOL_PX) { if (!t_ok) t_ok = ms; } else t_ok = 0;
                 if (mode != 1 && t_ok && ms - t_ok > 400u) {      /* mode 1 keeps tracking */
@@ -1295,7 +1338,8 @@ int main(void)
                 stop();
                 judging = (ms - t_state > 200u);    /* let the robot settle first */
                 if (ms - t_state > 200u + WINDOW_MS) {
-                    if (flame_lit("up close")) {
+                    use_cam_vote = 1; t = flame_lit("up close"); use_cam_vote = 0;
+                    if (t) {
                         tries = 0; say(CLIP_BLOWING); state = S_BLOW;
                     } else {
                         say(CLIP_ALREADY_OUT); false_lit++; target_one = 0; state = S_BACKUP;
@@ -1340,7 +1384,7 @@ int main(void)
                         state = S_DONE; break;
                     }
                     say(CLIP_NEXT);
-                    scan_best = 0; scan_phase = 0; t_sweep = ms;   /* new sweep */
+                    scan_best = 0; scan_phase = 0; t_sweep = ms; seen_any = 0;   /* new sweep */
                     state = S_LOOK;
                 }
                 break;
