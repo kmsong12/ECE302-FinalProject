@@ -338,6 +338,11 @@ int    cam_bot = 0;             /* lowest box bottom in that group (px, 0 = top
 uint8  cam_have = 0;  uint32 cam_t = 0;
 int    cam_best = 0;            /* most lit candles in one group, last frame */
 int    cam_lit = 0, cam_unlit = 0;   /* box counts in the last frame        */
+#define SIDE_PX  60                  /* a lit box this far from center = a neighbor */
+uint32 lit_side_t = 0;               /* last time a lit box was off to the side    */
+uint8  skip_center = 0;              /* picking the next one in a group: skip the
+                                        (just blown out) candle in the middle      */
+uint8  next_in_group = 0;            /* backing up to go to the next lit neighbor  */
 uint8  cam_new = 0;             /* 1 = a new frame arrived                  */
 uint32 lit_near_t = 0;          /* last time a lit box was in front of the fan */
 uint32 unlit_near_t = 0;        /* last time an unlit box was in front of it   */
@@ -734,6 +739,7 @@ void cam_read(void)
         if (t == 1) {
             cam_lit++;
             if (abs(x - (int)center) < NEAR_PX) lit_near_t = ms;
+            if (abs(x - (int)center) >= SIDE_PX) lit_side_t = ms;
             for (j = nl; j > 0 && lx[j - 1] > x; j--) { lx[j] = lx[j - 1]; lw[j] = lw[j - 1]; lb[j] = lb[j - 1]; }
             lx[j] = x; lw[j] = w; lb[j] = b; nl++;
         } else if (t == 2) cam_unlit++;
@@ -765,6 +771,7 @@ void cam_read(void)
          * one nearest the middle, preferring the closest (lowest bottom). */
         t = -1; best_score = 99999;
         for (i = 0; i < nl; i++) {
+            if (!cam_have && skip_center && abs(lx[i] - (int)center) < SIDE_PX) continue;
             score = cam_have ? abs(lx[i] - one_x) + abs(lb[i] - one_bot)
                              : abs(lx[i] - (int)center) - lb[i] / 4;
             if (score < best_score) { best_score = score; t = i; }
@@ -775,7 +782,7 @@ void cam_read(void)
         if (t >= 0) {
             cam_n = 1; one_x = cam_x = lx[t]; cam_w = lw[t]; one_bot = cam_bot = lb[t];
             one_err = cam_err = camsign * (cam_x - (int)center);
-            cam_have = 1; cam_t = ms;
+            cam_have = 1; cam_t = ms; skip_center = 0;
         }
         return;
     }
@@ -1230,7 +1237,11 @@ int main(void)
             case S_ALIGN:                           /* rotate until centered */
                 if (!cam_fresh()) {                 /* wait a moment for the first lit frame */
                     stop();
-                    if (ms - t_state > LOST_MS) { say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; }
+                    if (ms - t_state > LOST_MS) {
+                        say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms;
+                        if (skip_center) { skip_center = 0; scan_phase = 0; scan_best = 0; }   /* fresh look around */
+                        state = S_LOOK;
+                    }
                     break;
                 }
                 moveRobot(0, 0, w_cmd);
@@ -1356,8 +1367,14 @@ int main(void)
                 if (ms - t_state > HEAT_MS + WINDOW_MS && !talking()) {
                     if (!flame_lit("after blowing")) {
                         say_wait(CLIP_FLAME_OUT);
-                        done++; false_lit = 0; target_one = 0;
-                        say(CLIP_BACKING_UP); state = S_BACKUP;
+                        done++; false_lit = 0;
+                        if (ms - lit_side_t < 1500u) {
+                            /* another candle in this group is still lit: back up a
+                             * little and go straight to it, no new search */
+                            xbee("> another one here is still lit, going to it\r\n");
+                            say(CLIP_NEXT); next_in_group = 1;
+                        } else { target_one = 0; say(CLIP_BACKING_UP); }
+                        state = S_BACKUP;
                     } else if (tries < BLOW_TRIES && cam_fresh() && cam_vy == 0) {
                         /* still lit, but not in front of the fan: go to it */
                         xbee("> still lit off to the side, going to it\r\n");
@@ -1371,6 +1388,10 @@ int main(void)
                 if (talking()) { stop(); t_state = ms; break; }
                 vx = -BACKUP_SPEED;
                 moveRobot(vx, 0, 0);
+                if (next_in_group && ms - t_state > 800u) {   /* short back-up, then the neighbor */
+                    stop(); next_in_group = 0; cam_have = 0; target_one = 1; skip_center = 1;
+                    t_search = ms; state = S_ALIGN; break;
+                }
                 if (ms - t_state > 1500u) { stop(); state = S_TURNAWAY; }
                 break;
 
