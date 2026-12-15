@@ -11,7 +11,7 @@
  *   Fan        "fan" digital out P5[0] -> MOSFET board SIG
  *   Button     "Button" digital in P6[1] (SW2), resistive pull up.
  *              Debounced in software (250 ms lockout), no Debouncer needed
- *   LCD        "LCD" character LCD on P2
+ *   (no LCD: the LCD component can stay in TopDesign, the code never uses it)
  *   XBee       "UART" Rx P6[6], Tx P6[0], 115200
  *
  * Files: just main.c. The voice clip list is in the VOICE CLIPS section.
@@ -356,12 +356,6 @@ void tick(void) { ms++; }        /* SysTick callback, every 1 ms */
 /* ============================ HELPERS ================================ */
 void xbee(const char *s) { UART_PutString(s); }
 
-void lcd(const char *top, const char *bottom)
-{
-    char l[17];
-    sprintf(l, "%-16.16s", top);    LCD_Position(0, 0); LCD_PrintString(l);
-    sprintf(l, "%-16.16s", bottom); LCD_Position(1, 0); LCD_PrintString(l);
-}
 
 /* print floats without needing float printf: H(v) = v * 100 as an int,
  * shown with "%d.%02d" as H(v) / 100, abs(H(v) % 100)                 */
@@ -472,6 +466,49 @@ void moveRobot(float vx, float vy, float rot)
     setMotor(3, m3);
 }
 
+/* ---------- Watchdog ----------
+ * If the code ever freezes (an I2C bus can lock up from motor noise and
+ * the PSoC's I2C functions then wait forever), the watchdog resets the
+ * chip after about 2-3 s. The settings are kept in memory that survives
+ * the reset, and the robot carries on searching by itself.            */
+#define SAVE_MAGIC 0xC0FFEE42u
+typedef struct {
+    uint32 magic;
+    float ykp, ykd, dkp, dki, dkd, delta, center, cruise, ytarget, vol, scan_speed;
+    int min_duty, max_duty, sweep_ms, camsign, litmin, edge_px, lit_ms, creep_ms,
+        hottest, scan_step, scan_look, mode, armed;
+} saved_t;
+CY_NOINIT saved_t saved;
+
+void settings_save(uint8 armed)
+{
+    saved.ykp = ykp; saved.ykd = ykd; saved.dkp = dkp; saved.dki = dki; saved.dkd = dkd;
+    saved.delta = delta; saved.center = center; saved.cruise = cruise; saved.ytarget = ytarget;
+    saved.vol = vol; saved.scan_speed = scan_speed;
+    saved.min_duty = min_duty; saved.max_duty = max_duty; saved.sweep_ms = sweep_ms;
+    saved.camsign = camsign; saved.litmin = litmin; saved.edge_px = edge_px; saved.lit_ms = lit_ms;
+    saved.creep_ms = creep_ms; saved.hottest = hottest; saved.scan_step = scan_step;
+    saved.scan_look = scan_look; saved.mode = mode; saved.armed = armed;
+    saved.magic = SAVE_MAGIC;
+}
+
+void settings_restore(void)
+{
+    ykp = saved.ykp; ykd = saved.ykd; dkp = saved.dkp; dki = saved.dki; dkd = saved.dkd;
+    delta = saved.delta; center = saved.center; cruise = saved.cruise; ytarget = saved.ytarget;
+    vol = saved.vol; scan_speed = saved.scan_speed;
+    min_duty = saved.min_duty; max_duty = saved.max_duty; sweep_ms = saved.sweep_ms;
+    camsign = saved.camsign; litmin = saved.litmin; edge_px = saved.edge_px; lit_ms = saved.lit_ms;
+    creep_ms = saved.creep_ms; hottest = saved.hottest; scan_step = saved.scan_step;
+    scan_look = saved.scan_look; mode = saved.mode;
+}
+
+void wdelay(uint32 t)                /* CyDelay that keeps the watchdog happy */
+{
+    while (t > 50) { CyDelay(50); CyWdtClear(); t -= 50; }
+    CyDelay(t); CyWdtClear();
+}
+
 /* ---------- Speaker: DFPlayer Pro AT commands ---------- */
 uint32 say_end = 0;
 
@@ -493,7 +530,7 @@ void say(int clip)                  /* start a clip, return at once */
 }
 
 uint8 talking(void) { return (int32)(say_end - ms) > 0; }
-void  say_wait(int clip) { say(clip); while (talking()) CyDelay(1); }
+void  say_wait(int clip) { say(clip); while (talking()) { CyDelay(1); CyWdtClear(); } }
 
 void speaker_volume(void)
 {
@@ -637,6 +674,7 @@ uint8 cam_wait(uint8 want, uint32 timeout)
     uint32 t0 = ms;
     uint8 c, sum, i;
     while (ms - t0 < timeout) {
+        CyWdtClear();
         if (chunk_pos >= 16) {
             if (cam_read_chunk()) continue;
             chunk_pos = 0;
@@ -847,7 +885,7 @@ int main(void)
     /* general */
     uint8 armed = 0, log_on = 0, btn_last = 1, btn;
     int state = S_LOOK, prev_state = -1;
-    uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
+    uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_btn = 0, t_cam = 0;
     uint8 said_hold = 0;
     int scan_best = 0, scan_phase = 0, roams = 0, false_lit = 0;
     int confirming = 0, passed = 0, conf_min = 0, conf_heat = 0;
@@ -867,36 +905,50 @@ int main(void)
     uint8 rx_len = 0, ok, a;
     float value;
     int m, t;
+    uint8 wd_reset;
 
     /* ---------- start-up ---------- */
+    wd_reset = (CyResetStatus & CY_RESET_WD) && saved.magic == SAVE_MAGIC;
+    if (wd_reset) settings_restore();           /* froze last time: same settings */
+    CyWdtStart(CYWDT_1024_TICKS, CYWDT_LPMODE_NOCHANGE);
     CyGlobalIntEnable;
     CySysTickStart();
     CySysTickSetCallback(0u, tick);
     UART_Start();
     UART_SPK_Start();
-    LCD_Start();
     PWM_1_Start(); PWM_2_Start(); PWM_3_Start();
     stop();
     fan_Write(0);
     I2C_Start();
     I2C_CAM_Start();
-    lcd("Candle robot", "starting...");
-    CyDelay(1200);                                  /* speaker + sensors boot */
+    wdelay(1200);                                   /* speaker + sensors boot */
     at("AT+PROMPT=OFF"); at("AT+AMP=ON"); at("AT+PLAYMODE=3");
     speaker_volume();
     tof_ok = tof_init();
     ir_ok  = ir_init();
     cam_ok = cam_init(3, 2000);                     /* up to 6 s while it boots */
     sprintf(msg, "ToF%c IR%c Cam%c", tof_ok ? '+' : '-', ir_ok ? '+' : '-', cam_ok ? '+' : '-');
-    lcd("DISARMED", msg);
     xbee("\r\nCandle robot ready, DISARMED. Type show.\r\n");
     if (!cam_ok) xbee(cam_on_bus() ? "Camera is on the bus but not answering yet (still booting?). Retrying every 3 s.\r\n"
                                    : "Camera not on I2C_CAM: check protocol = I2C, sda_cam/scl_cam, ground. Retrying every 3 s.\r\n");
     xbee(msg); xbee("\r\n");
-    say(CLIP_READY);
+    if (wd_reset && saved.armed) {
+        /* the code froze while running: carry on searching */
+        xbee("RESTARTED AFTER A FREEZE (watchdog), searching again\r\n");
+        armed = 1;
+        state = S_LOOK; prev_state = -1;
+        t_search = ms; done = 0; cam_have = 0;
+        scan_best = 0; scan_phase = 0; roams = 0; false_lit = 0; t_sweep = ms; target_one = 0;
+        say(CLIP_SEARCHING);
+    } else {
+        if (wd_reset) xbee("RESTARTED AFTER A FREEZE (watchdog), settings kept\r\n");
+        say(CLIP_READY);
+    }
 
     for (;;)
     {
+        CyWdtClear();                           /* still running: no reset */
+        settings_save(armed);
         /* ---------------- 1. SW2: toggle arm/disarm ---------------- */
         /* Software debounce: a new press only counts if the pin went from
          * released to pressed AND the last change was over 250 ms ago, so
@@ -982,13 +1034,13 @@ int main(void)
                     }
                     xbee("scan done (I2C: 29 ToF, 69 IR; I2C_CAM: 50 camera)\r\n");
                 } else if (strcmp(name, "spin") == 0) {
-                    say(CLIP_SPIN_LEFT); moveRobot(0, 0, 500); CyDelay(1200); stop();
+                    say(CLIP_SPIN_LEFT); moveRobot(0, 0, 500); wdelay(1200); stop();
                 } else if (strcmp(name, "fwd") == 0) {
-                    say(CLIP_FORWARD); moveRobot(500, 0, 0); CyDelay(1200); stop();
+                    say(CLIP_FORWARD); moveRobot(500, 0, 0); wdelay(1200); stop();
                 } else if (strcmp(name, "side") == 0) {
-                    say(CLIP_STRAFE); moveRobot(0, 500, 0); CyDelay(1200); stop();
+                    say(CLIP_STRAFE); moveRobot(0, 500, 0); wdelay(1200); stop();
                 } else if (strcmp(name, "fan") == 0) {
-                    say(CLIP_FAN_ON); fan_Write(1); CyDelay(2000); fan_Write(0);
+                    say(CLIP_FAN_ON); fan_Write(1); wdelay(2000); fan_Write(0);
                 } else if (strcmp(name, "calfloor") == 0) {
                     floor_mm = tof;
                     sprintf(msg, "floor = %d\r\n", (int)floor_mm); xbee(msg);
@@ -1011,7 +1063,7 @@ int main(void)
                     /* average the IR flame signal (hottest - average) over 1 s */
                     a = 0; t = 0;
                     for (m = 0; m < 10; m++) {
-                        CyDelay(100);
+                        wdelay(100);
                         if (ir_read()) { t += ir_max - ir_avg; a++; }
                     }
                     if (a == 0) xbee("IR not reading\r\n");
@@ -1043,8 +1095,8 @@ int main(void)
                     else if (strcmp(name, "motor") == 0 && value >= 1 && value <= 3) {
                         m = (int)value - 1;
                         say(CLIP_MOTOR1 + m);
-                        setMotor(m + 1, 600);  CyDelay(1000);
-                        setMotor(m + 1, -600); CyDelay(1000);
+                        setMotor(m + 1, 600);  wdelay(1000);
+                        setMotor(m + 1, -600); wdelay(1000);
                         setMotor(m + 1, 0);
                     }
                     else if (strcmp(name, "scanstep") == 0 && value >= 50 && value <= 5000) scan_step = (int)value;
@@ -1421,18 +1473,13 @@ int main(void)
             }
         }
 
-        /* ---------------- 5. Telemetry + LCD ------------------------ */
+        /* ---------------- 5. Telemetry ------------------------------ */
         if (armed || log_on) {
             sprintf(msg, "%lu,%s,%d,%d,%d,%d,%u,%d,%d,%d,%d,%d,%d\r\n",
                     (unsigned long)ms, armed ? STATE_NAME[state] : "-",
                     cam_n, cam_x, cam_bot, cam_err, tof, tof_valid,
                     ir_max, ir_avg, ir_flame, (int)vx, (int)w_cmd);
             xbee(msg);
-        }
-        if (ms - t_lcd > 250u) {                    /* LCD 4 times a second */
-            t_lcd = ms;
-            sprintf(msg, "x%d t%u f%d", cam_n ? cam_x : -1, tof, ir_flame);
-            lcd(armed ? STATE_NAME[state] : "DISARMED", msg);
         }
     }
 }
