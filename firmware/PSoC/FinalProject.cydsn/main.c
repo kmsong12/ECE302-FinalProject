@@ -237,11 +237,11 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 
 #define SEARCH_TURN     550     /* rotation command while searching           */
 #define GIVE_UP_MS      240000u /* overall search limit                      */
-#define ROAM_MS         1500u   /* drive to a new spot after a sweep that saw no
-                                   lit candle: 1.5 s, then 1 s longer each time,
+#define ROAM_MS         1000u   /* drive to a new spot after a sweep that saw no
+                                   lit candle: 1 s, then 0.5 s longer each time,
                                    so the moves spiral outward ...            */
 #define ROAM_TURN       60      /* ... curving slightly                       */
-#define ROAM_SPEED      600     /* forward speed while moving to a new spot   */
+#define ROAM_SPEED      400     /* forward speed while moving to a new spot   */
 #define MAX_ROAMS       5       /* give up after this many moves (only 2 once a
                                    candle has been blown out: probably done)  */
 #define LOST_MS         900u    /* candle not seen this long = lost           */
@@ -1037,7 +1037,7 @@ int main(void)
 
             case S_ROAM:                            /* drive along a gentle arc */
                 moveRobot(ROAM_SPEED, 0, ROAM_TURN);
-                if (ms - t_state > ROAM_MS + 1000u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; t_sweep = ms; state = S_LOOK; }
+                if (ms - t_state > ROAM_MS + 500u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; t_sweep = ms; state = S_LOOK; }
                 break;
 
 
