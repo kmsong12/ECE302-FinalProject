@@ -96,3 +96,22 @@ Software (firmware v4 is written, these are bring-up steps):
 - Calibrate over the XBee: calfloor, caltarget, calx, delta; measure MIN_DUTY and wheel angles/signs; ToF reading at 4/6/8/12/18 in.
 - Tune the heading loop (mode 1) and distance loop (mode 2) with the XBee log.
 - Record the full-mission video before demo day.
+
+## Update, Dec 15 (demo day, morning)
+
+Hardware now working: camera on its own I2C bus (`I2C_CAM`), IR clean, 9.6 V battery, all three wheels moving, fan blows candles out up close, IR in a small funnel.
+
+Camera model: v5 (glass votives only, trained with the demo-lighting videos IMG_5266/5267). On held-out demo frames it got 7/7 lit and 7/7 unlit right. Package `candle_model_v5`, app name `Candle-Detection-5`, threshold about 0.45.
+
+Firmware (latest commit `9a039b4`):
+- Distance comes from the camera box bottom edge (`ytarget` 325), not the ToF.
+- Search: smooth slow spin, stop and watch a lit candle near center (`littime`), ignore boxes near the image edge (`edge`), roam if nothing is found.
+- Lit vs out is decided by the IR alone: hottest pixels minus average ≥ `delta` (default 120). Calibrate with `irlit` (candle lit in front) and `irout` (blown out); this sets `delta` halfway.
+- Priority: hottest group first (IR heat while watching), with lit count as tie-break for far groups.
+- After the camera stop line it creeps forward `creep` ms (default 700) before blowing, since blowouts work better closer.
+- Locks onto one candle at a time and centers on it; after it goes out, moves to the next lit one in the row.
+- Fan stays on until the IR says out (max 15 s), then backs up gently and searches again; stops after "ALL OUT" or two "already out" in a row.
+
+Calibration in use: center 338, ytarget 325, minduty 180, maxduty 900, scanspeed 150, sweepms 8000, camsign 1, litmin 0, edge 60, littime 800.
+
+Left before the demo: flash the latest firmware, install model v5, run `irlit`/`irout`, tune `creep`, full-mission practice runs and a backup video.
