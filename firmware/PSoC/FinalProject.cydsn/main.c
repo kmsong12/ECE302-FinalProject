@@ -267,13 +267,16 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define BLOW_MAX_MS     15000u  /* safety limit: fan off after this no matter what */
 #define NEAR_PX         150     /* a lit box this close to center = still lit
                                    in front of the fan                        */
+#define JUMP_PX         80      /* the followed candle can't move more than
+                                   this between frames (else it's another one) */
+#define STEER_DEAD      10      /* ignore aiming errors smaller than this (px) */
 #define BLOW_YAW_MAX    250.0f  /* gentler turning while blowing              */
 #define CLEAR_FRAMES    10      /* IR frames in a row with no flame = it's out
                                    (10 frames/s, so 1 s)                      */
 #define BLOW_TRIES      3
 
 /* ====================== TUNABLE OVER XBEE =========================== */
-float ykp = 1.2f;          /* heading: pixels -> rotation  */
+float ykp = 0.8f;          /* heading: pixels -> rotation  */
 float ykd = 0.08f;
 float dkp = 2.0f;          /* distance: mm -> forward speed */
 float dki = 0.4f;
@@ -283,7 +286,7 @@ float floor_mm = 600;      /* ToF reading with nothing in front               */
 float delta = 60;          /* flame if hottest pixel >= average + delta (0.1 C) */
 float center = 338;        /* camera x of a candle dead ahead of the fan      */
 float cruise = 350;        /* top forward speed while approaching             */
-float ytarget = 319;       /* camera y of the candle's bottom edge at 6 in
+float ytarget = 340;       /* camera y of the candle's bottom edge at 6 in
                               (0 = top of the image, 480 = bottom)           */
 float vol = 25;
 int   mode = 3;
@@ -291,7 +294,7 @@ int   min_duty = 180;      /* smallest PWM compare that moves the robot on the f
 int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
 float scan_speed = 150;    /* turn command while searching (smooth spin)      */
 int   sweep_ms = 8000;
-int   lit_ms = 600;        /* a lit group must stay lit this long (robot stopped)
+int   lit_ms = 800;        /* a lit group must stay lit this long (robot stopped)
                               before it counts                                 */     /* time for one full turn at scan_speed (time it)  */
 int   camsign = 1;
 int   edge_px = 60;          /* ignore boxes this close to the left/right edge
@@ -315,7 +318,7 @@ int    ir_max = 0, ir_avg = 0, ir_flame = 0;
 int    cam_n = 0, cam_x = 0, cam_w = 0, cam_err = 0;  /* group being followed */
 uint8  target_one = 0;          /* 1 = follow one lit candle, not a whole group
                                    (after part of a group was blown out)      */
-int    one_x = 0;               /* x of that single candle                    */
+int    one_x = 0, one_bot = 0;               /* x of that single candle                    */
 int    one_err = 0;             /* error to the single lit candle in that group
                                    nearest the fan (used while blowing)       */
 int    cam_bot = 0;             /* lowest box bottom in that group (px, 0 = top
@@ -713,7 +716,7 @@ void cam_read(void)
         if (t == 1 && pkt[6] < litmin) t = 2;           /* weak "lit" = treat as unlit */
         box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_c[box_n] = t; box_b[box_n] = b;
         box_text(pkt[4], box_name[box_n]); box_n++;
-        if (w < 6) continue;                            /* too small to trust */
+        if (w < 10) continue;                           /* too small to trust */
         if (x < edge_px || x > 640 - edge_px) { box_c[box_n - 1] += 10; continue; }   /* at the edge */
         if (t == 2 && abs(x - (int)center) < NEAR_PX) unlit_near_t = ms;
         if (t == 1) {
@@ -744,14 +747,21 @@ void cam_read(void)
         score = cam_have ? abs(x - cam_x) : -(g_n[i] * 1000 + g_w[i]);
         if (score < best_score) { best_score = score; best = i; }
     }
-    if (target_one) {                   /* follow a single lit candle */
-        t = -1;
-        for (i = 0; i < nl; i++)        /* the one nearest the last one (or center) */
-            if (t < 0 || abs(lx[i] - (cam_have ? one_x : (int)center)) <
-                         abs(lx[t] - (cam_have ? one_x : (int)center))) t = i;
+    if (target_one) {                   /* follow ONE lit candle */
+        /* following one already: the box closest to its last x AND bottom
+         * (two candles one behind the other have the same x). Otherwise the
+         * one nearest the middle, preferring the closest (lowest bottom). */
+        t = -1; best_score = 99999;
+        for (i = 0; i < nl; i++) {
+            score = cam_have ? abs(lx[i] - one_x) + abs(lb[i] - one_bot)
+                             : abs(lx[i] - (int)center) - lb[i] / 4;
+            if (score < best_score) { best_score = score; t = i; }
+        }
+        /* a box that jumped far is a different candle: don't switch to it */
+        if (t >= 0 && cam_have && best_score > JUMP_PX) t = -1;
         cam_n = 0;
         if (t >= 0) {
-            cam_n = 1; one_x = cam_x = lx[t]; cam_w = lw[t]; cam_bot = lb[t];
+            cam_n = 1; one_x = cam_x = lx[t]; cam_w = lw[t]; one_bot = cam_bot = lb[t];
             one_err = cam_err = camsign * (cam_x - (int)center);
             cam_have = 1; cam_t = ms;
         }
@@ -786,10 +796,9 @@ int main(void)
     uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
     uint8 said_hold = 0;
     int scan_best = 0, scan_phase = 0, roams = 0, false_lit = 0;
-    int confirming = 0, passed = 0, conf_min = 0, n_start = 0;
+    int confirming = 0, passed = 0, conf_min = 0;
     int n_lit_f = 0, n_all_f = 0;
     uint32 t_last_lit = 0;
-    uint32 t_fewer = 0;
     uint32 t_conf = 0;
     uint32 t_sweep = 0;
     int ir_yes = 0, ir_n = 0, ir_clear = 0, tries = 0, done = 0;
@@ -1029,7 +1038,8 @@ int main(void)
             /* heading loop (PD): pixels from center -> rotation, used while
              * aligning and approaching */
             if ((state == S_ALIGN || state == S_APPROACH || state == S_BLOW) && cam_fresh()) {
-                e = (float)(state == S_BLOW ? one_err : cam_err);   /* blowing: one candle */
+                e = (float)cam_err;
+                if (absf(e) < STEER_DEAD) e = 0;    /* close enough: don't twitch */
                 dt = (ms - yaw_t) / 1000.0f;
                 d = (yaw_t && dt > 0 && dt < 0.5f) ? (e - yaw_prev) / dt : 0;
                 yaw_prev = e; yaw_t = ms;
@@ -1077,7 +1087,7 @@ int main(void)
                         if (scan_phase == 0 && t > scan_best) scan_best = t;
                         if (t >= MAX_GROUP || (scan_phase == 1 && t >= scan_best)) {
                             sprintf(msg, "GOING TO GROUP OF %d LIT\r\n", t); xbee(msg);
-                            say(CLIP_FOUND); cam_have = 0; roams = 0; target_one = 0; state = S_ALIGN;
+                            say(CLIP_FOUND); cam_have = 0; roams = 0; target_one = 1; state = S_ALIGN;
                         }
                     }
                     break;
@@ -1167,23 +1177,22 @@ int main(void)
 
             case S_BLOW:          /* fan on until the IR sees no flame, while turning to
                                      stay centered on the candles that are still lit */
-                if (talking()) { stop(); t_state = ms; ir_clear = 0; n_start = cam_n; t_fewer = 0; break; }
+                if (talking()) { stop(); t_state = ms; ir_clear = 0; break; }
                 fan_Write(1);
                 /* part of the group went out (fewer lit candles for 0.5 s) but
                  * some are still lit: stop, go closer to the nearest lit one */
-                if (!target_one && n_start > 1 && cam_fresh() && cam_n > 0 && cam_n < n_start) {
-                    if (!t_fewer) t_fewer = ms;
-                    if (ms - t_fewer > 1500u) {
-                        fan_Write(0); stop();
-                        sprintf(msg, "> %d of %d out, going closer to the next lit one\r\n", n_start - cam_n, n_start); xbee(msg);
-                        say(CLIP_STILL_LIT); target_one = 1; cam_have = 0; tries = 0;
-                        state = S_ALIGN; break;
-                    }
-                } else t_fewer = 0;
+                /* the candle we followed hasn't been seen lit for 1.5 s but
+                 * another one is lit: fan off, go up to that one */
+                if (cam_have && ms - cam_t > 1500u && cam_lit > 0) {
+                    fan_Write(0); stop();
+                    xbee("> this one is out, going to the next lit one\r\n");
+                    say(CLIP_STILL_LIT); cam_have = 0; tries = 0;
+                    state = S_ALIGN; break;
+                }
                 /* re-aim only if the lit candle nearest the fan is clearly off to
                  * the side (dead zone), and gently, so the fan's wind making the
                  * flame and box jitter doesn't make the robot twitch */
-                if (cam_fresh() && abs(one_err) > ALIGN_TOL_PX) moveRobot(0, 0, clampf(w_cmd, -BLOW_YAW_MAX, BLOW_YAW_MAX));
+                if (cam_fresh() && abs(cam_err) > ALIGN_TOL_PX) moveRobot(0, 0, clampf(w_cmd, -BLOW_YAW_MAX, BLOW_YAW_MAX));
                 else stop();
                 /* out = BOTH: the IR sees no flame for CLEAR_FRAMES in a row
                  * (skipped if the IR isn't working) AND the camera hasn't seen a
@@ -1229,7 +1238,7 @@ int main(void)
                     } else if (tries < BLOW_TRIES && cam_fresh() && ms - lit_near_t > 1500u) {
                         /* still lit, but not in front of the fan: go to it */
                         xbee("> still lit off to the side, going to it\r\n");
-                        say(CLIP_STILL_LIT); target_one = 1; cam_have = 0; state = S_ALIGN;
+                        say(CLIP_STILL_LIT); cam_have = 0; state = S_ALIGN;
                     } else if (tries < BLOW_TRIES) { say(CLIP_STILL_LIT); state = S_BLOW; }
                     else { say(CLIP_BACKING_UP); state = S_BACKUP; }
                 }
