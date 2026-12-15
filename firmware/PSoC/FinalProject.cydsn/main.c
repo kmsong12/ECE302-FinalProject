@@ -298,11 +298,11 @@ float vol = 25;
 int   mode = 3;
 int   min_duty = 180;      /* smallest PWM compare that moves the robot on the floor */
 int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
-float scan_speed = 150;    /* turn command while searching (smooth spin)      */
-int   sweep_ms = 8000;
+float scan_speed = 100;    /* turn command while searching (smooth spin)      */
+int   sweep_ms = 12000;
 int   lit_ms = 800;
 int   scan_step = 400;     /* search: turn this many ms ...                   */
-int   scan_look = 500;     /* ... then stop and look this many ms (no blur)    */
+int   scan_look = 0;       /* ... then stop and look this many ms (0 = just spin slowly) */
 int   creep_ms = 700;      /* after the camera stop line, creep forward this
                               long so the fan is close enough               */        /* a lit group must stay lit this long (robot stopped)
                               before it counts                                 */     /* time for one full turn at scan_speed (time it)  */
@@ -842,7 +842,7 @@ int main(void)
     uint8 said_hold = 0;
     int scan_best = 0, scan_phase = 0, roams = 0, false_lit = 0;
     int confirming = 0, passed = 0, conf_min = 0, conf_heat = 0;
-    int conf_irn = 0, conf_iry = 0, seen_any = 0;
+    int conf_irn = 0, conf_iry = 0;
     uint32 t_step = 0;
     int n_lit_f = 0, n_all_f = 0;
     uint32 t_last_lit = 0;
@@ -904,7 +904,7 @@ int main(void)
                 armed = 1;
                 state = S_LOOK; prev_state = -1;
                 t_search = ms; done = 0; cam_have = 0;
-                scan_best = 0; scan_phase = 0; roams = 0; false_lit = 0; t_sweep = ms; target_one = 0; seen_any = 0;
+                scan_best = 0; scan_phase = 0; roams = 0; false_lit = 0; t_sweep = ms; target_one = 0;
                 xbee("ARMED\r\nt_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
                 say(CLIP_SEARCHING);
             }
@@ -1131,12 +1131,11 @@ int main(void)
                      * view, so its whole group is in sight */
                     t = (ms - lit_near_t < 30u) ? cam_best : 0;
                 }
-                if (cam_new_any) { cam_new_any = 0; if (cam_lit + cam_unlit > 0) seen_any = 1; }
                 if (!confirming) {
                     /* turn scan_step ms, then hold still scan_look ms so the camera
                      * gets sharp frames (it misses candles while turning) */
                     if (!t_step) t_step = ms;
-                    if (ms - t_step < (uint32)scan_step) moveRobot(0, 0, scan_speed);
+                    if (scan_look == 0 || ms - t_step < (uint32)scan_step) moveRobot(0, 0, scan_speed);
                     else {
                         stop();
                         if (ms - t_step >= (uint32)(scan_step + scan_look)) {
@@ -1199,13 +1198,10 @@ int main(void)
                         stop();
                         if (roams < (done ? 2 : MAX_ROAMS)) {
                             roams++;
-                            if (!seen_any) {            /* no candles at all: move somewhere new */
-                                sprintf(msg, "> no candles seen here, moving (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
-                                state = S_ROAM; break;
-                            }
-                            /* candles in view but none lit: look again from here */
-                            sprintf(msg, "> candles here but none lit, looking again (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
-                            t_sweep = ms; seen_any = 0; t_step = 0; passed = 0;
+                            /* nothing lit: keep spinning in place and look again
+                             * (no driving around) */
+                            sprintf(msg, "> nothing lit, spinning again (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
+                            t_sweep = ms; t_step = 0; passed = 0;
                             break;
                         }
                         say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP);
@@ -1222,7 +1218,7 @@ int main(void)
 
             case S_ROAM:                            /* drive along a gentle arc */
                 moveRobot(ROAM_SPEED, 0, ROAM_TURN);
-                if (ms - t_state > ROAM_MS + 500u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; t_sweep = ms; seen_any = 0; state = S_LOOK; }
+                if (ms - t_state > ROAM_MS + 500u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; t_sweep = ms; state = S_LOOK; }
                 break;
 
 
@@ -1384,7 +1380,7 @@ int main(void)
                         state = S_DONE; break;
                     }
                     say(CLIP_NEXT);
-                    scan_best = 0; scan_phase = 0; t_sweep = ms; seen_any = 0;   /* new sweep */
+                    scan_best = 0; scan_phase = 0; t_sweep = ms;   /* new sweep */
                     state = S_LOOK;
                 }
                 break;
