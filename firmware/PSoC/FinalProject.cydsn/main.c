@@ -25,9 +25,16 @@
  *   Armed = run the selected mode. Disarmed = motors and fan off.
  *
  * Modes (choose with "mode <n>" while disarmed):
- *   1  ALIGN     find a candle, then keep it centered (heading loop)
+ *   1  ALIGN     find lit candles, then keep the group centered
  *   2  APPROACH  find, align, drive to the target distance and hold
- *   3  MISSION   find, align, IR check, approach, blow, verify, next
+ *   3  MISSION   find, align, approach, blow, IR verify, next group
+ *
+ * Camera model (v3) has two classes: lit (ID 1) and unlit (ID 2).
+ * Lit boxes that sit next to each other are one group. The robot sweeps
+ * a full turn first, remembers the most lit candles it saw in one group,
+ * then turns until it sees a group that big and goes to that one first.
+ * Unlit candles are ignored. The IR array only checks that the flame is
+ * out after blowing.
  *
  * XBee commands (while DISARMED, end with Enter):
  *   show                  print all settings and sensor status
@@ -39,6 +46,8 @@
  *   spin | fwd | side     drive test, 1.2 s each
  *   fan                   fan on 2 s
  *   cam                   re-check the camera (bus + protocol reply)
+ *   ids                   list the boxes in the last camera frame
+ *                         (id 1 = lit, 2 = unlit), to check the IDs
  *   calfloor              floor = current ToF reading (no candle in front)
  *   caltarget             target = current ToF reading (candle at 6 in)
  *   calx                  center = current camera x (candle in front of fan)
@@ -52,7 +61,8 @@
  *
  * Telemetry, one line per loop (armed, or log on):
  *   t_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd
- *   temps in 0.1 C. Integers on purpose.
+ *   n = lit candles in the group being followed, x/w = that group's
+ *   center and width in camera pixels. Temps in 0.1 C.
  * ====================================================================
  */
 #include "project.h"
@@ -209,6 +219,12 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
  * The mixing numbers are in moveRobot().                               */
 #define CAM_X_SIGN      1       /* flip to -1 if align turns the wrong way    */
 #define CAM_ALGO_ID     0       /* 0 = use the open app, 128/129 = switch to it */
+#define CAM_ID_LIT      1       /* camera ID of the "lit" class (check with ids) */
+#define CAM_ID_UNLIT    2       /* camera ID of the "unlit" class               */
+#define MAX_GROUP       3       /* biggest group on the field: go at once      */
+#define SCAN_STEPS      24      /* turn+look bursts in one sweep, about 360 deg.
+                                   Tune: arm in mode 1 with no candles and
+                                   count bursts for one full turn          */
 
 #define ADDR_TOF        0x29
 #define ADDR_CAM        0x50
@@ -226,7 +242,6 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define DIST_MAX        420.0f
 #define DIST_I_ZONE     60.0f   /* only integrate this close to the target    */
 #define DIST_I_MAX      210.0f  /* integral limit                             */
-#define IR_CHECK_MS     1200u   /* look this long before deciding             */
 #define VERIFY_MS       2200u   /* after blowing: 1 s for smoke to clear + look */
 #define BLOW_MS         4000u
 #define BLOW_TRIES      3
@@ -247,9 +262,9 @@ float vol = 25;
 int   mode = 3;
 
 /* ============================ STATE ================================== */
-enum { S_LOOK, S_TURN, S_ALIGN, S_IRCHECK, S_APPROACH, S_BLOW, S_VERIFY,
+enum { S_LOOK, S_TURN, S_ALIGN, S_APPROACH, S_BLOW, S_VERIFY,
        S_BACKUP, S_TURNAWAY, S_DONE };
-const char *STATE_NAME[] = { "LOOK", "TURN", "ALIGN", "IRCHECK", "APPROACH",
+const char *STATE_NAME[] = { "LOOK", "TURN", "ALIGN", "APPROACH",
                              "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "DONE" };
 
 volatile uint32 ms = 0;           /* 1 ms clock from SysTick */
@@ -259,8 +274,12 @@ char msg[100];
 uint8  tof_ok = 0, ir_ok = 0, cam_ok = 0;
 uint16 tof = 0;  uint8 tof_valid = 0;  uint32 tof_t = 0;
 int    ir_max = 0, ir_avg = 0, ir_flame = 0;
-int    cam_n = 0, cam_x = 0, cam_w = 0, cam_err = 0;
+int    cam_n = 0, cam_x = 0, cam_w = 0, cam_err = 0;  /* group being followed */
 uint8  cam_have = 0;  uint32 cam_t = 0;
+int    cam_best = 0;            /* most lit candles in one group, last frame */
+int    cam_lit = 0, cam_unlit = 0;   /* box counts in the last frame        */
+uint8  cam_new = 0;             /* 1 = a new frame arrived                  */
+int    box_n = 0, box_id[8], box_x[8], box_w[8];   /* last frame, for "ids" */
 
 /* ============================ ISR ==================================== */
 void tick(void) { ms++; }        /* SysTick callback, every 1 ms */
@@ -591,25 +610,57 @@ int cam_init(int tries_max, uint32 wait_ms)
     return 0;
 }
 
-/* Ask for boxes. If we are already following a candle, keep the box
- * nearest the last x; otherwise take the widest (closest) one.        */
+/* Ask for boxes and pick the group of lit candles to go to.
+ * Lit boxes whose centers are closer than 1.3 box widths are one group.
+ * Following a group already: keep the group nearest the last x.
+ * Otherwise: the group with the most lit candles (ties: the widest,
+ * which is the closest).                                              */
 void cam_read(void)
 {
-    int total, i, x, w, best_score = 99999, score;
+    int total, i, j, t, x, w, id;
+    int lx[8], lw[8], nl = 0;                   /* lit boxes, sorted by x */
+    int g_n[8], g_sum[8], g_w[8], ng = 0;       /* groups                 */
+    int best = -1, score, best_score = 99999;
     cam_send(0x01, 0, 0);                               /* GET_RESULT */
     if (!cam_wait(0x1B, 150)) return;
     total = pkt[11] | (pkt[12] << 8);
-    cam_n = 0;
+    box_n = 0; cam_lit = 0; cam_unlit = 0;
     for (i = 0; i < total && i < 8; i++) {
         if (!cam_wait(0x1C, 40)) break;
+        id = pkt[5];
         x = (int16)(pkt[7] | (pkt[8] << 8));
         w = (int16)(pkt[11] | (pkt[12] << 8));
+        box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_n++;
         if (w < 6) continue;                            /* too small to trust */
-        cam_n++;
-        score = cam_have ? abs(x - cam_x) : -w;
-        if (score < best_score) { best_score = score; cam_x = x; cam_w = w; }
+        if (id == CAM_ID_LIT) {
+            cam_lit++;
+            for (j = nl; j > 0 && lx[j - 1] > x; j--) { lx[j] = lx[j - 1]; lw[j] = lw[j - 1]; }
+            lx[j] = x; lw[j] = w; nl++;
+        } else if (id == CAM_ID_UNLIT) cam_unlit++;
     }
-    if (cam_n > 0) {
+    cam_new = 1;
+    /* group neighbors */
+    for (i = 0; i < nl; i++) {
+        t = (i > 0 && lw[i - 1] > lw[i]) ? lw[i - 1] : lw[i];     /* wider of the two */
+        if (i > 0 && (lx[i] - lx[i - 1]) * 10 < 13 * t) {
+            g_n[ng - 1]++; g_sum[ng - 1] += lx[i];
+            if (lw[i] > g_w[ng - 1]) g_w[ng - 1] = lw[i];
+        } else {
+            g_n[ng] = 1; g_sum[ng] = lx[i]; g_w[ng] = lw[i]; ng++;
+        }
+    }
+    cam_best = 0;
+    for (i = 0; i < ng; i++) {
+        if (g_n[i] > cam_best) cam_best = g_n[i];
+        x = g_sum[i] / g_n[i];
+        score = cam_have ? abs(x - cam_x) : -(g_n[i] * 1000 + g_w[i]);
+        if (score < best_score) { best_score = score; best = i; }
+    }
+    cam_n = 0;
+    if (best >= 0) {
+        cam_n = g_n[best];
+        cam_x = g_sum[best] / g_n[best];
+        cam_w = g_w[best];
         cam_err = CAM_X_SIGN * (cam_x - (int)center);
         cam_have = 1;
         cam_t = ms;
@@ -625,7 +676,8 @@ int main(void)
     uint8 armed = 0, log_on = 0, btn_last = 1, btn;
     int state = S_LOOK, prev_state = -1;
     uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
-    uint8 seen = 0, said_hold = 0;
+    uint8 said_hold = 0;
+    int scan_step = 0, scan_best = 0, scan_phase = 0, look_best = 0, frame_prev = 0;
     int ir_yes = 0, ir_n = 0, tries = 0, done = 0;
     /* control */
     float w_cmd = 0, vx = 0, e, d, dt;
@@ -635,7 +687,7 @@ int main(void)
     char c, rx_buf[32], *name, *arg, *end;
     uint8 rx_len = 0, ok, a;
     float value;
-    int m;
+    int m, t;
 
     /* ---------- start-up ---------- */
     CyGlobalIntEnable;
@@ -681,7 +733,8 @@ int main(void)
             } else {
                 armed = 1;
                 state = S_LOOK; prev_state = -1;
-                t_search = ms; seen = 0; done = 0; cam_have = 0;
+                t_search = ms; done = 0; cam_have = 0;
+                scan_step = 0; scan_best = 0; scan_phase = 0; look_best = 0; frame_prev = 0;
                 xbee("ARMED\r\nt_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
                 say(CLIP_SEARCHING);
             }
@@ -719,6 +772,8 @@ int main(void)
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
+                    xbee(msg);
+                    sprintf(msg, "camera sees %d lit, %d unlit; biggest lit group %d\r\n", cam_lit, cam_unlit, cam_best);
                     xbee(msg);
                 } else if (armed) {
                     xbee("Disarm first\r\n");
@@ -761,8 +816,13 @@ int main(void)
                     xbee(msg);
                     cam_ok = cam_init(1, 2000);
                     xbee(cam_ok ? "yes\r\n" : "NO\r\n");
+                } else if (strcmp(name, "ids") == 0) {
+                    sprintf(msg, "%d boxes (1 = lit, 2 = unlit expected)\r\n", box_n); xbee(msg);
+                    for (m = 0; m < box_n; m++) {
+                        sprintf(msg, "  id %d  x %d  w %d\r\n", box_id[m], box_x[m], box_w[m]); xbee(msg);
+                    }
                 } else if (strcmp(name, "calx") == 0) {
-                    if (cam_n == 0) xbee("No candle, cannot cal\r\n");
+                    if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
                     else { center = cam_x; sprintf(msg, "center = %.0f\r\n", center); xbee(msg); }
                 } else {
                     /* name <value> commands, with allowed ranges */
@@ -804,13 +864,11 @@ int main(void)
         if (tof_ok) tof_read();
         if (cam_ok) cam_read();
         if (ir_ok && (ms - t_ir) >= 100u &&
-            (log_on || (armed && (state == S_IRCHECK || state == S_VERIFY)))) {
+            (log_on || (armed && state == S_VERIFY))) {
             t_ir = ms;
             ok = ir_read();
-            /* vote only on frames after things settle: 0.3 s after stopping,
-             * 1 s after the fan (smoke and hot air) */
-            if (ok && armed && ((state == S_IRCHECK && ms - t_state > 300u) ||
-                          (state == S_VERIFY  && ms - t_state > 1000u))) {
+            /* vote only on frames 1 s after the fan (smoke and hot air) */
+            if (ok && armed && state == S_VERIFY && ms - t_state > 1000u) {
                 ir_n++;                             /* count frames for the vote */
                 ir_yes += ir_flame;
             }
@@ -826,6 +884,7 @@ int main(void)
                 t_ok = 0;
                 ir_yes = 0; ir_n = 0;
                 yaw_t = 0; dist_t = 0; dist_i = 0;
+                if (state == S_LOOK) { look_best = 0; frame_prev = 0; cam_new = 0; }
             }
 
             /* heading loop (PD): pixels from center -> rotation, used while
@@ -840,35 +899,50 @@ int main(void)
 
             switch (state)
             {
-            case S_LOOK:                            /* stopped, wait for 2 frames with a candle */
+            case S_LOOK:                            /* stopped, count lit candles */
                 stop();
-                if (cam_n > 0) seen++; else seen = 0;
-                if (seen >= 2) { say(CLIP_FOUND); state = S_ALIGN; }
-                else if (ms - t_search > GIVE_UP_MS) { say(CLIP_GIVE_UP); armed = 0; xbee("GAVE UP\r\n"); }
-                else if (ms - t_state > LOOK_MS) state = S_TURN;
+                if (cam_new) {                      /* a group must show up in 2 frames */
+                    cam_new = 0;
+                    t = (cam_best < frame_prev) ? cam_best : frame_prev;
+                    if (t > look_best) look_best = t;
+                    frame_prev = cam_best;
+                }
+                if (ms - t_state < LOOK_MS) break;
+                /* phase 0: sweep a full turn and remember the biggest group.
+                 * phase 1: keep turning until a group that big is in view. */
+                if (look_best > scan_best && scan_phase == 0) scan_best = look_best;
+                if (look_best > 0 && (look_best >= MAX_GROUP ||
+                                      (scan_phase == 1 && look_best >= scan_best))) {
+                    sprintf(msg, "GOING TO GROUP OF %d LIT\r\n", look_best); xbee(msg);
+                    say(CLIP_FOUND); cam_have = 0; state = S_ALIGN;
+                } else if (ms - t_search > GIVE_UP_MS) {
+                    say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP); armed = 0; xbee("GAVE UP\r\n");
+                } else {
+                    scan_step++;
+                    if (scan_phase == 0 && scan_step >= SCAN_STEPS) {
+                        if (scan_best == 0 && done > 0) { say(CLIP_ALL_DONE); state = S_DONE; break; }
+                        scan_phase = 1; scan_step = 0;
+                        sprintf(msg, "SWEEP DONE, BEST GROUP %d LIT\r\n", scan_best); xbee(msg);
+                    } else if (scan_phase == 1 && scan_step >= 2 * SCAN_STEPS) {
+                        scan_step = 0;                  /* never found it again: settle for less */
+                        if (scan_best > 1) scan_best--;
+                    }
+                    state = S_TURN;
+                }
                 break;
 
             case S_TURN:                            /* short turn burst */
                 moveRobot(0, 0, SEARCH_TURN);
-                if (ms - t_state > TURN_MS) { stop(); seen = 0; state = S_LOOK; }
+                if (ms - t_state > TURN_MS) { stop(); state = S_LOOK; }
                 break;
 
             case S_ALIGN:                           /* rotate until centered */
-                if (!cam_fresh()) { stop(); say(CLIP_LOST); t_search = ms; state = S_LOOK; break; }
+                if (!cam_fresh()) { stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; scan_step = 0; state = S_LOOK; break; }
                 moveRobot(0, 0, w_cmd);
                 if (abs(cam_err) <= ALIGN_TOL_PX) { if (!t_ok) t_ok = ms; } else t_ok = 0;
                 if (mode != 1 && t_ok && ms - t_ok > 400u) {      /* mode 1 keeps tracking */
                     stop();
-                    if (mode == 2) { say(CLIP_APPROACHING); state = S_APPROACH; }
-                    else { say(CLIP_CHECKING_FLAME); state = S_IRCHECK; }
-                }
-                break;
-
-            case S_IRCHECK:                         /* stopped, vote on ~1 s of IR frames */
-                stop();
-                if (ms - t_state > IR_CHECK_MS && !talking()) {
-                    if (ir_n > 0 && 2 * ir_yes >= ir_n) { say(CLIP_FLAME_YES); state = S_APPROACH; }
-                    else { say(CLIP_ALREADY_OUT); state = S_BACKUP; }
+                    say(CLIP_APPROACHING); state = S_APPROACH;
                 }
                 break;
 
@@ -887,7 +961,7 @@ int main(void)
                 } else if (cam_fresh()) {
                     vx = cruise; dist_t = 0; t_ok = 0;
                 } else {
-                    stop(); say(CLIP_LOST); t_search = ms; state = S_LOOK; break;
+                    stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; scan_step = 0; state = S_LOOK; break;
                 }
                 moveRobot(vx, 0, w_cmd);
                 if (t_ok && ms - t_ok > HOLD_MS) {
@@ -928,7 +1002,11 @@ int main(void)
 
             case S_TURNAWAY:
                 moveRobot(0, 0, SEARCH_TURN);
-                if (ms - t_state > 1400u) { stop(); cam_have = 0; seen = 0; t_search = ms; say(CLIP_NEXT); state = S_LOOK; }
+                if (ms - t_state > 1400u) {
+                    stop(); cam_have = 0; t_search = ms; say(CLIP_NEXT);
+                    scan_step = 0; scan_best = 0; scan_phase = 0;   /* new sweep */
+                    state = S_LOOK;
+                }
                 break;
 
             case S_DONE:
