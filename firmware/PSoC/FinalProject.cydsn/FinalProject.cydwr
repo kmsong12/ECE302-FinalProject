@@ -253,6 +253,7 @@
     <Group key="Pin">
       <Data key="1fb16165-42ec-4531-89e4-2bec0b96c63a" value="fan" />
       <Data key="2ada6542-9f6c-4e8c-9bbb-6105b7f98d78" value="M2_INB" />
+      <Data key="7a55e46b-0da8-494c-ad18-e06fad7d4036" value="sda_cam" />
       <Data key="8d318d8b-cf7b-4b6b-b02c-ab1c5c49d0ba" value="Button" />
       <Data key="31dcf67e-a69c-436f-bbc9-7f495ad7bc7c" value="M3_INA" />
       <Data key="42a1d3e8-c28d-4993-9c2a-995e7849db68" value="M2_INA" />
@@ -267,6 +268,7 @@
       <Data key="b225a7a8-651c-4121-b39e-7a33162f4ead" value="M3_PWM" />
       <Data key="d176ab8e-56aa-4038-9f04-0ee1d787cbfc" value="Rx_2" />
       <Data key="d762783f-a7f8-4955-8d5d-7549e0382d9b" value="M1_INB" />
+      <Data key="d983205a-19cc-45c9-a7fb-9931b3c1f947" value="scl_cam" />
       <Data key="e851a3b9-efb8-48be-bbb8-b303b216c393" value="M1_PWM" />
       <Data key="ed092b9b-d398-4703-be89-cebf998501f6" value="Tx_1" />
     </Group>
@@ -3365,6 +3367,11 @@
         <Data key="Port Format" value="5,2" />
       </Group>
     </Group>
+    <Group key="7a55e46b-0da8-494c-ad18-e06fad7d4036">
+      <Group key="0">
+        <Data key="Port Format" value="4,3" />
+      </Group>
+    </Group>
     <Group key="8d318d8b-cf7b-4b6b-b02c-ab1c5c49d0ba">
       <Group key="0">
         <Data key="Port Format" value="6,1" />
@@ -3451,6 +3458,11 @@
     <Group key="d762783f-a7f8-4955-8d5d-7549e0382d9b">
       <Group key="0">
         <Data key="Port Format" value="5,3" />
+      </Group>
+    </Group>
+    <Group key="d983205a-19cc-45c9-a7fb-9931b3c1f947">
+      <Group key="0">
+        <Data key="Port Format" value="4,5" />
       </Group>
     </Group>
     <Group key="e851a3b9-efb8-48be-bbb8-b303b216c393">
