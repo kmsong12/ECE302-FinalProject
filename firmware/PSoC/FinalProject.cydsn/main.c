@@ -66,6 +66,7 @@
  *   minduty               smallest PWM compare that turns a wheel (0..600)
  *   steps                 turn+look bursts in one full turn (4..100)
  *   camsign               1 or -1: flip if mode 1 turns away from the candle
+ *   litmin                ignore "lit" boxes with a score below this (0 = off)
  *
  * Calibration values are XBee settings so nothing needs reflashing. When
  * they are final, type show and copy the numbers into the defaults below.
@@ -250,6 +251,8 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define VERIFY_MS       2200u   /* after blowing: 1 s for smoke to clear + look */
 #define BLOW_MIN_MS     1500u   /* fan on at least this long                  */
 #define BLOW_MAX_MS     15000u  /* safety limit: fan off after this no matter what */
+#define NEAR_PX         150     /* a lit box this close to center = still lit
+                                   in front of the fan                        */
 #define BLOW_YAW_MAX    250.0f  /* gentler turning while blowing              */
 #define CLEAR_FRAMES    5       /* IR frames in a row with no flame = it's out
                                    (10 frames/s, so 0.5 s)                    */
@@ -264,7 +267,7 @@ float dkd = 0.3f;
 float target = 230;        /* ToF reading with the candle 6 in from the wheel */
 float floor_mm = 600;      /* ToF reading with nothing in front               */
 float delta = 60;          /* flame if hottest pixel >= average + delta (0.1 C) */
-float center = 320;        /* camera x of a candle dead ahead of the fan      */
+float center = 420;        /* camera x of a candle dead ahead of the fan      */
 float cruise = 350;        /* top forward speed while approaching             */
 float ytarget = 400;       /* camera y of the candle's bottom edge at 6 in
                               (0 = top of the image, 480 = bottom)           */
@@ -272,7 +275,9 @@ float vol = 25;
 int   mode = 3;
 int   min_duty = 180;      /* smallest PWM compare that turns a wheel on the floor */
 int   scan_steps = 24;     /* turn+look bursts in one full turn (count them)  */
-int   camsign = 1;           /* -1 if mode 1 turns away from the candle         */
+int   camsign = 1;
+int   litmin = 0;          /* lit box must have score >= this (byte 1 of the box
+                              data, see "ids"; 0 = off)                       */           /* -1 if mode 1 turns away from the candle         */
 
 /* ============================ STATE ================================== */
 enum { S_LOOK, S_TURN, S_ALIGN, S_APPROACH, S_BLOW, S_VERIFY,
@@ -296,7 +301,8 @@ uint8  cam_have = 0;  uint32 cam_t = 0;
 int    cam_best = 0;            /* most lit candles in one group, last frame */
 int    cam_lit = 0, cam_unlit = 0;   /* box counts in the last frame        */
 uint8  cam_new = 0;             /* 1 = a new frame arrived                  */
-int    box_n = 0, box_id[8], box_x[8], box_w[8], box_c[8], box_b[8];   /* last frame, for "ids" */
+uint32 lit_near_t = 0;          /* last time a lit box was in front of the fan */
+int    box_n = 0, box_id[8], box_x[8], box_w[8], box_c[8], box_b[8], box_q[8];   /* last frame, for "ids" */
 char   box_name[8][9];
 
 
@@ -676,11 +682,14 @@ void cam_read(void)
         b = (int16)(pkt[9] | (pkt[10] << 8)) + (int16)(pkt[13] | (pkt[14] << 8)) / 2;  /* y + h/2 */
         t = box_class(pkt[4]);                          /* class from the name */
         if (t == 0) t = (id == CAM_ID_LIT) ? 1 : (id == CAM_ID_UNLIT ? 2 : 0);
+        box_q[box_n] = pkt[6];                          /* score byte, if any */
+        if (t == 1 && pkt[6] < litmin) t = 2;           /* weak "lit" = treat as unlit */
         box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_c[box_n] = t; box_b[box_n] = b;
         box_text(pkt[4], box_name[box_n]); box_n++;
         if (w < 6) continue;                            /* too small to trust */
         if (t == 1) {
             cam_lit++;
+            if (abs(x - (int)center) < NEAR_PX) lit_near_t = ms;
             for (j = nl; j > 0 && lx[j - 1] > x; j--) { lx[j] = lx[j - 1]; lw[j] = lw[j - 1]; lb[j] = lb[j - 1]; }
             lx[j] = x; lw[j] = w; lb[j] = b; nl++;
         } else if (t == 2) cam_unlit++;
@@ -829,7 +838,7 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d steps=%d camsign=%d ytarget=%d\r\n", min_duty, scan_steps, camsign, (int)ytarget);
+                    sprintf(msg, "minduty=%d steps=%d camsign=%d ytarget=%d litmin=%d\r\n", min_duty, scan_steps, camsign, (int)ytarget, litmin);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -880,9 +889,9 @@ int main(void)
                 } else if (strcmp(name, "ids") == 0) {
                     sprintf(msg, "%d boxes\r\n", box_n); xbee(msg);
                     for (m = 0; m < box_n; m++) {
-                        sprintf(msg, "  %s  id %d  name \"%s\"  x %d  w %d  bottom %d\r\n",
+                        sprintf(msg, "  %s  id %d  score %d  name \"%s\"  x %d  w %d  bottom %d\r\n",
                                 box_c[m] == 1 ? "LIT  " : (box_c[m] == 2 ? "unlit" : "?    "),
-                                box_id[m], box_name[m], box_x[m], box_w[m], box_b[m]); xbee(msg);
+                                box_id[m], box_q[m], box_name[m], box_x[m], box_w[m], box_b[m]); xbee(msg);
                     }
                 } else if (strcmp(name, "caly") == 0) {
                     if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
@@ -902,6 +911,7 @@ int main(void)
                         setMotor(m + 1, -600); CyDelay(1000);
                         setMotor(m + 1, 0);
                     }
+                    else if (strcmp(name, "litmin") == 0 && value >= 0 && value <= 255) litmin = (int)value;
                     else if (strcmp(name, "minduty") == 0 && value >= 0 && value <= 600) min_duty = (int)value;
                     else if (strcmp(name, "steps") == 0 && value >= 4 && value <= 100) scan_steps = (int)value;
                     else if (strcmp(name, "camsign") == 0 && (value == 1 || value == -1)) camsign = (int)value;
@@ -1074,10 +1084,13 @@ int main(void)
                  * flame and box jitter doesn't make the robot twitch */
                 if (cam_fresh() && abs(one_err) > ALIGN_TOL_PX) moveRobot(0, 0, clampf(w_cmd, -BLOW_YAW_MAX, BLOW_YAW_MAX));
                 else stop();
-                if ((ms - t_state > BLOW_MIN_MS && ir_clear >= CLEAR_FRAMES) || ms - t_state > BLOW_MAX_MS) {
+                /* out = IR sees no flame AND the camera hasn't seen a lit
+                 * candle for 0.6 s; or the safety time limit */
+                if ((ms - t_state > BLOW_MIN_MS && ir_clear >= CLEAR_FRAMES && ms - lit_near_t > 600u)
+                    || ms - t_state > BLOW_MAX_MS) {
                     fan_Write(0); stop(); tries++;
                     sprintf(msg, "> fan off after %lu ms (%s)\r\n", (unsigned long)(ms - t_state),
-                            ir_clear >= CLEAR_FRAMES ? "no flame" : "time limit"); xbee(msg);
+                            ms - t_state <= BLOW_MAX_MS ? "IR and camera: no flame" : "time limit"); xbee(msg);
                     say(CLIP_VERIFYING); state = S_VERIFY;
                 }
                 break;
@@ -1085,7 +1098,7 @@ int main(void)
             case S_VERIFY:                          /* IR vote again */
                 stop();
                 if (ms - t_state > VERIFY_MS && !talking()) {
-                    if (ir_n > 0 && 2 * ir_yes < ir_n) {
+                    if (ir_n > 0 && 2 * ir_yes < ir_n && ms - lit_near_t > 600u) {   /* IR and camera agree */
                         say_wait(CLIP_FLAME_OUT);
                         done++;
                         say(CLIP_BACKING_UP); state = S_BACKUP;
