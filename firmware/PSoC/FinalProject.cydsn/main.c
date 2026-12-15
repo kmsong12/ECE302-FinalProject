@@ -292,18 +292,18 @@ float floor_mm = 600;      /* ToF reading with nothing in front               */
 float delta = 120;          /* flame if hottest pixel >= average + delta (0.1 C) */
 float center = 338;        /* camera x of a candle dead ahead of the fan      */
 float cruise = 350;        /* top forward speed while approaching             */
-float ytarget = 325;       /* camera y of the candle's bottom edge at 6 in
+float ytarget = 439;       /* camera y of the candle's bottom edge at 6 in
                               (0 = top of the image, 480 = bottom)           */
 float vol = 25;
 int   mode = 3;
 int   min_duty = 180;      /* smallest PWM compare that moves the robot on the floor */
 int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
-float scan_speed = 100;    /* turn command while searching (smooth spin)      */
-int   sweep_ms = 12000;
+float scan_speed = 150;    /* turn command while searching (smooth spin)      */
+int   sweep_ms = 8000;
 int   lit_ms = 800;
 int   scan_step = 400;     /* search: turn this many ms ...                   */
 int   scan_look = 0;       /* ... then stop and look this many ms (0 = just spin slowly) */
-int   creep_ms = 350;      /* after the camera stop line, creep forward this
+int   creep_ms = 300;      /* after the camera stop line, creep forward this
                               long so the fan is close enough               */        /* a lit group must stay lit this long (robot stopped)
                               before it counts                                 */     /* time for one full turn at scan_speed (time it)  */
 int   camsign = 1;
