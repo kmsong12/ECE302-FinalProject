@@ -76,8 +76,9 @@
  *   litmin                ignore "lit" boxes with a score below this (0 = off)
  *   edge                  ignore boxes this many px from the left/right edge
  *   littime               ms a lit group must stay lit (robot stopped) to count
- *   irweight              how much more the IR counts than the camera (2)
- *   litscore              flame score (0-100) at or above which = lit (30)
+ *   irlit                 IR calibration, step 1: lit candle where it blows
+ *   irout                 IR calibration, step 2: same spot, candle out.
+ *                         Sets delta halfway between the two readings
  *
  * Calibration values are XBee settings so nothing needs reflashing. When
  * they are final, type show and copy the numbers into the defaults below.
@@ -793,13 +794,17 @@ uint8 cam_fresh(void) { return cam_have && (ms - cam_t) < LOST_MS; }
 /* ---------- Flame score: one simple rule that weighs both sensors ----------
  * In a judging window, IR% = IR frames showing a flame, CAM% = camera frames
  * with a lit candle in front of the fan.
- *   score = (irweight * IR% + CAM%) / (irweight + 1)      (0..100)
- *   lit if score >= litscore   (low on purpose: unsure = still lit)
+ *   score = (2 * IR% + CAM%) / 3      (0..100)
+ *   lit if score >= 30   (low on purpose: unsure = still lit)
+ * An IR frame shows a flame if (hottest - average) >= delta; set delta
+ * with the irlit / irout commands.
  * If either sensor had no frames, the other one alone decides.       */
 int ir_n = 0, ir_yes = 0, cam_vn = 0, cam_vy = 0;
 uint8 judging = 0, cam_new_vote = 0;
-int ir_weight = 2;          /* how much more the IR counts than the camera */
-int lit_score = 30;         /* score at or above this = lit                */
+int ir_lit_v = 0, ir_out_v = 0;   /* irlit / irout readings */
+uint8 ir_lit_set = 0, ir_out_set = 0;
+#define IR_WEIGHT  2         /* the IR counts twice as much as the camera   */
+#define LIT_SCORE  30        /* score at or above this = lit (leans "lit")  */
 
 void vote_reset(void) { ir_n = ir_yes = cam_vn = cam_vy = 0; }
 
@@ -810,16 +815,16 @@ int flame_score(void)
     if (pi < 0 && pc < 0) return 100;           /* no data: assume still lit */
     if (pi < 0) return pc;
     if (pc < 0) return pi;
-    return (ir_weight * pi + pc) / (ir_weight + 1);
+    return (IR_WEIGHT * pi + pc) / (IR_WEIGHT + 1);
 }
 
 uint8 flame_lit(const char *where)              /* decide, and print why */
 {
     int sc = flame_score();
     sprintf(msg, "> %s: flame score %d (IR %d/%d, camera %d/%d) -> %s\r\n", where, sc,
-            ir_yes, ir_n, cam_vy, cam_vn, sc >= lit_score ? "LIT" : "out");
+            ir_yes, ir_n, cam_vy, cam_vn, sc >= LIT_SCORE ? "LIT" : "out");
     xbee(msg);
-    return sc >= lit_score;
+    return sc >= LIT_SCORE;
 }
 
 /* ============================== MAIN ============================== */
@@ -931,8 +936,6 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "irweight=%d litscore=%d delta=%d\r\n", ir_weight, lit_score, (int)delta);
-                    xbee(msg);
                     sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d edge=%d littime=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin, edge_px, lit_ms);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
@@ -988,6 +991,28 @@ int main(void)
                                 box_c[m] >= 10 ? "edge " : (box_c[m] == 1 ? "LIT  " : (box_c[m] == 2 ? "unlit" : "?    ")),
                                 box_id[m], box_q[m], box_name[m], box_x[m], box_w[m], box_b[m]); xbee(msg);
                     }
+                } else if (strcmp(name, "irlit") == 0 || strcmp(name, "irout") == 0) {
+                    /* average the IR flame signal (hottest - average) over 1 s */
+                    a = 0; t = 0;
+                    for (m = 0; m < 10; m++) {
+                        CyDelay(100);
+                        if (ir_read()) { t += ir_max - ir_avg; a++; }
+                    }
+                    if (a == 0) xbee("IR not reading\r\n");
+                    else {
+                        if (name[2] == 'l') { ir_lit_v = t / a; ir_lit_set = 1; }
+                        else                { ir_out_v = t / a; ir_out_set = 1; }
+                        sprintf(msg, "IR signal %s = %d\r\n", name[2] == 'l' ? "lit" : "out", t / a); xbee(msg);
+                        if (ir_lit_set && ir_out_set) {
+                            if (ir_lit_v - ir_out_v < 10)
+                                xbee("lit and out are too close: aim the IR at the flame and redo\r\n");
+                            else {
+                                delta = (ir_lit_v + ir_out_v) / 2;
+                                sprintf(msg, "delta = %d (halfway)\r\n", (int)delta); xbee(msg);
+                            }
+                        } else xbee(name[2] == 'l' ? "now blow it out and type irout\r\n"
+                                                   : "now light it and type irlit\r\n");
+                    }
                 } else if (strcmp(name, "caly") == 0) {
                     if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
                     else { ytarget = cam_bot; sprintf(msg, "ytarget = %d\r\n", (int)ytarget); xbee(msg); }
@@ -1006,8 +1031,6 @@ int main(void)
                         setMotor(m + 1, -600); CyDelay(1000);
                         setMotor(m + 1, 0);
                     }
-                    else if (strcmp(name, "irweight") == 0 && value >= 0 && value <= 10) ir_weight = (int)value;
-                    else if (strcmp(name, "litscore") == 0 && value >= 0 && value <= 100) lit_score = (int)value;
                     else if (strcmp(name, "littime") == 0 && value >= 0 && value <= 5000) lit_ms = (int)value;
                     else if (strcmp(name, "edge") == 0 && value >= 0 && value <= 250) edge_px = (int)value;
                     else if (strcmp(name, "litmin") == 0 && value >= 0 && value <= 255) litmin = (int)value;
