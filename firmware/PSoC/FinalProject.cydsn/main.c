@@ -303,6 +303,8 @@ int   sweep_ms = 8000;
 int   lit_ms = 800;
 int   scan_step = 400;     /* search: turn this many ms ...                   */
 int   scan_look = 0;       /* ... then stop and look this many ms (0 = just spin slowly) */
+int   hottest = 0;         /* 1 = look all the way around first and go to the hottest
+                              group; 0 = go to the first lit candle confirmed (faster) */
 int   creep_ms = 300;      /* after the camera stop line, creep forward this
                               long so the fan is close enough               */        /* a lit group must stay lit this long (robot stopped)
                               before it counts                                 */     /* time for one full turn at scan_speed (time it)  */
@@ -943,7 +945,7 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d edge=%d littime=%d creep=%d scanstep=%d scanlook=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin, edge_px, lit_ms, creep_ms, scan_step, scan_look);
+                    sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d edge=%d littime=%d creep=%d scanstep=%d scanlook=%d hottest=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin, edge_px, lit_ms, creep_ms, scan_step, scan_look, hottest);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -1040,6 +1042,7 @@ int main(void)
                     }
                     else if (strcmp(name, "scanstep") == 0 && value >= 50 && value <= 5000) scan_step = (int)value;
                     else if (strcmp(name, "scanlook") == 0 && value >= 0 && value <= 5000) scan_look = (int)value;
+                    else if (strcmp(name, "hottest") == 0 && value >= 0 && value <= 1) hottest = (int)value;
                     else if (strcmp(name, "creep") == 0 && value >= 0 && value <= 5000) creep_ms = (int)value;
                     else if (strcmp(name, "littime") == 0 && value >= 0 && value <= 5000) lit_ms = (int)value;
                     else if (strcmp(name, "edge") == 0 && value >= 0 && value <= 250) edge_px = (int)value;
@@ -1184,7 +1187,7 @@ int main(void)
                         /* phase 0: one full turn, remember the hottest group.
                          * phase 1: keep turning until one about that hot is in view. */
                         if (scan_phase == 0 && t > scan_best) scan_best = t;
-                        if (scan_phase == 1 && 4 * t >= 3 * scan_best) {
+                        if (!hottest || (scan_phase == 1 && 4 * t >= 3 * scan_best)) {
                             sprintf(msg, "GOING TO GROUP OF %d LIT (heat %d)\r\n", conf_min, t); xbee(msg);
                             say(CLIP_FOUND); cam_have = 0; roams = 0; target_one = 1; state = S_ALIGN;
                         }
