@@ -239,7 +239,8 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define ADDR_CAM        0x50
 #define ADDR_IR         0x69
 
-#define SEARCH_TURN     550     /* rotation command while searching           */
+#define BACKUP_SPEED    220     /* backing away from a candle (slow)          */
+#define TURNAWAY_SPEED  300     /* turning away before the next search        */
 #define GIVE_UP_MS      240000u /* overall search limit                      */
 #define ROAM_MS         1000u   /* drive to a new spot after a sweep that saw no
                                    lit candle: 1 s, then 0.5 s longer each time,
@@ -267,8 +268,8 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define NEAR_PX         150     /* a lit box this close to center = still lit
                                    in front of the fan                        */
 #define BLOW_YAW_MAX    250.0f  /* gentler turning while blowing              */
-#define CLEAR_FRAMES    5       /* IR frames in a row with no flame = it's out
-                                   (10 frames/s, so 0.5 s)                    */
+#define CLEAR_FRAMES    10      /* IR frames in a row with no flame = it's out
+                                   (10 frames/s, so 1 s)                      */
 #define BLOW_TRIES      3
 
 /* ====================== TUNABLE OVER XBEE =========================== */
@@ -785,7 +786,9 @@ int main(void)
     uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
     uint8 said_hold = 0;
     int scan_best = 0, scan_phase = 0, roams = 0, false_lit = 0;
-    int confirming = 0, passed = 0, conf_min = 0, zero_frames = 0, n_start = 0;
+    int confirming = 0, passed = 0, conf_min = 0, n_start = 0;
+    int n_lit_f = 0, n_all_f = 0;
+    uint32 t_last_lit = 0;
     uint32 t_fewer = 0;
     uint32 t_conf = 0;
     uint32 t_sweep = 0;
@@ -1048,21 +1051,25 @@ int main(void)
                     moveRobot(0, 0, scan_speed);
                     if (t == 0) passed = 0;         /* the last group has left the middle */
                     if (t > 0 && !passed) {         /* something lit: stop and watch it */
-                        stop(); confirming = 1; t_conf = ms; conf_min = t; zero_frames = 0;
+                        stop(); confirming = 1; t_conf = ms; conf_min = t;   /* conf_min = most seen */
+                        n_lit_f = 1; n_all_f = 1; t_last_lit = ms;
                     }
                 } else {
                     stop();
-                    if (t == 0) {
-                        if (++zero_frames >= 2) {   /* not lit after all: spin on */
-                            confirming = 0; t_sweep += ms - t_conf;
-                            xbee("> not lit, moving on\r\n");
+                    /* a far candle drops out of some frames: count the frames it
+                     * was seen lit, and only give up early after 0.5 s of nothing */
+                    if (t >= 0) n_all_f++;
+                    if (t > 0) { n_lit_f++; t_last_lit = ms; if (t > conf_min) conf_min = t; }
+                    if (ms - t_last_lit > 500u) {   /* gone: not lit after all, spin on */
+                        confirming = 0; t_sweep += ms - t_conf;
+                        xbee("> not lit, moving on\r\n");
+                    } else if (ms - t_conf >= (uint32)lit_ms) {    /* watched long enough */
+                        confirming = 0; t_sweep += ms - t_conf;   /* pause doesn't count */
+                        if (2 * n_lit_f < n_all_f) {               /* lit in under half */
+                            xbee("> not lit often enough, moving on\r\n");
+                            break;
                         }
-                    } else if (t > 0) {
-                        zero_frames = 0;
-                        if (t < conf_min) conf_min = t;
-                    }
-                    if (confirming && ms - t_conf >= (uint32)lit_ms) {  /* stayed lit: count it */
-                        confirming = 0; passed = 1; t_sweep += ms - t_conf;   /* pause doesn't count */
+                        passed = 1;
                         t = conf_min;
                         sprintf(msg, "> lit group of %d confirmed\r\n", t); xbee(msg);
                         /* phase 0: one full turn, remember the biggest lit group.
@@ -1166,7 +1173,7 @@ int main(void)
                  * some are still lit: stop, go closer to the nearest lit one */
                 if (!target_one && n_start > 1 && cam_fresh() && cam_n > 0 && cam_n < n_start) {
                     if (!t_fewer) t_fewer = ms;
-                    if (ms - t_fewer > 500u) {
+                    if (ms - t_fewer > 1500u) {
                         fan_Write(0); stop();
                         sprintf(msg, "> %d of %d out, going closer to the next lit one\r\n", n_start - cam_n, n_start); xbee(msg);
                         say(CLIP_STILL_LIT); target_one = 1; cam_have = 0; tries = 0;
@@ -1182,7 +1189,7 @@ int main(void)
                  * (skipped if the IR isn't working) AND the camera hasn't seen a
                  * lit candle in front of the fan for 0.6 s. Or the time limit. */
                 if ((ms - t_state > BLOW_MIN_MS &&
-                     (!ir_ok || ir_clear >= CLEAR_FRAMES) && ms - lit_near_t > 600u)
+                     (!ir_ok || ir_clear >= CLEAR_FRAMES) && ms - lit_near_t > 1500u)
                     || ms - t_state > BLOW_MAX_MS) {
                     fan_Write(0); stop(); tries++;
                     sprintf(msg, "> fan off after %lu ms (%s)\r\n", (unsigned long)(ms - t_state),
@@ -1195,10 +1202,11 @@ int main(void)
                 stop();
                 if (ms - t_state > IR_CHECK_MS) {
                     /* lit if the IR sees a flame OR the camera sees a lit candle in front */
-                    if ((ir_n > 0 && 2 * ir_yes >= ir_n) || ms - lit_near_t < 600u) {
-                        sprintf(msg, "> lit: IR %s, camera %s\r\n",
-                                (ir_n > 0 && 2 * ir_yes >= ir_n) ? "yes" : "no",
-                                ms - lit_near_t < 600u ? "yes" : "no"); xbee(msg);
+                    /* lit if the IR saw a flame in 2+ frames OR the camera saw a lit
+                     * candle in front at any point during the check (lean "lit") */
+                    if (ir_yes >= 2 || lit_near_t >= t_state) {
+                        sprintf(msg, "> lit: IR %d of %d frames, camera %s\r\n", ir_yes, ir_n,
+                                lit_near_t >= t_state ? "yes" : "no"); xbee(msg);
                         tries = 0; say(CLIP_BLOWING); state = S_BLOW;
                     } else {
                         xbee("> IR and camera: no flame up close\r\n");
@@ -1212,11 +1220,13 @@ int main(void)
                 if (ms - t_state > VERIFY_MS && !talking()) {
                     /* out only if BOTH agree: IR vote says no flame (or no good IR
                      * frames) AND the camera sees no lit candle in front */
-                    if ((ir_n == 0 || 2 * ir_yes < ir_n) && ms - lit_near_t > 600u) {
+                    /* out only if BOTH clearly agree: IR flame in at most 1 of 5
+                     * frames AND the camera saw no lit candle since the smoke cleared */
+                    if ((ir_n == 0 || 5 * ir_yes <= ir_n) && lit_near_t < t_state + 1000u) {
                         say_wait(CLIP_FLAME_OUT);
                         done++; false_lit = 0; target_one = 0;
                         say(CLIP_BACKING_UP); state = S_BACKUP;
-                    } else if (tries < BLOW_TRIES && cam_fresh() && ms - lit_near_t > 600u) {
+                    } else if (tries < BLOW_TRIES && cam_fresh() && ms - lit_near_t > 1500u) {
                         /* still lit, but not in front of the fan: go to it */
                         xbee("> still lit off to the side, going to it\r\n");
                         say(CLIP_STILL_LIT); target_one = 1; cam_have = 0; state = S_ALIGN;
@@ -1225,15 +1235,17 @@ int main(void)
                 }
                 break;
 
-            case S_BACKUP:                          /* back up, then turn away */
-                vx = -cruise;
+            case S_BACKUP:              /* finish talking, back up slowly, then turn away */
+                if (talking()) { stop(); t_state = ms; break; }
+                vx = -BACKUP_SPEED;
                 moveRobot(vx, 0, 0);
-                if (ms - t_state > 900u) state = S_TURNAWAY;
+                if (ms - t_state > 1500u) { stop(); state = S_TURNAWAY; }
                 break;
 
-            case S_TURNAWAY:
-                moveRobot(0, 0, SEARCH_TURN);
-                if (ms - t_state > 1400u) {
+            case S_TURNAWAY:                /* short pause, then a gentle turn */
+                if (ms - t_state < 500u) { stop(); break; }
+                moveRobot(0, 0, TURNAWAY_SPEED);
+                if (ms - t_state > 2000u) {
                     stop(); cam_have = 0; t_search = ms;
                     if (false_lit >= 2) {           /* keeps finding candles that are out */
                         say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP);
