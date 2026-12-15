@@ -29,7 +29,8 @@
  *   2  APPROACH  find, align, drive to the target distance and hold
  *   3  MISSION   find, align, approach, blow, IR verify, next group
  *
- * Camera model (v3) has two classes: lit (ID 1) and unlit (ID 2).
+ * Camera model (v3) has two classes, "lit" and "unlit". The class is read
+ * from the name the camera sends with each box (IDs are 0 until learned).
  * Lit boxes that sit next to each other are one group. The robot sweeps
  * a full turn first, remembers the most lit candles it saw in one group,
  * then turns until it sees a group that big and goes to that one first.
@@ -46,8 +47,8 @@
  *   spin | fwd | side     drive test, 1.2 s each
  *   fan                   fan on 2 s
  *   cam                   re-check the camera (bus + protocol reply)
- *   ids                   list the boxes in the last camera frame
- *                         (id 1 = lit, 2 = unlit), to check the IDs
+ *   ids                   list the boxes in the last camera frame with
+ *                         the class the robot read (LIT / unlit / ?)
  *   calfloor              floor = current ToF reading (no candle in front)
  *   caltarget             target = current ToF reading (candle at 6 in)
  *   calx                  center = current camera x (candle in front of fan)
@@ -219,8 +220,8 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
  * The mixing numbers are in moveRobot().                               */
 #define CAM_X_SIGN      1       /* flip to -1 if align turns the wrong way    */
 #define CAM_ALGO_ID     0       /* 0 = use the open app, 128/129 = switch to it */
-#define CAM_ID_LIT      1       /* camera ID of the "lit" class (check with ids) */
-#define CAM_ID_UNLIT    2       /* camera ID of the "unlit" class               */
+#define CAM_ID_LIT      1       /* only used if a box has no class name:       */
+#define CAM_ID_UNLIT    2       /* camera ID of lit / unlit (check with ids)    */
 #define MAX_GROUP       3       /* biggest group on the field: go at once      */
 #define SCAN_STEPS      24      /* turn+look bursts in one sweep, about 360 deg.
                                    Tune: arm in mode 1 with no candles and
@@ -279,7 +280,9 @@ uint8  cam_have = 0;  uint32 cam_t = 0;
 int    cam_best = 0;            /* most lit candles in one group, last frame */
 int    cam_lit = 0, cam_unlit = 0;   /* box counts in the last frame        */
 uint8  cam_new = 0;             /* 1 = a new frame arrived                  */
-int    box_n = 0, box_id[8], box_x[8], box_w[8];   /* last frame, for "ids" */
+int    box_n = 0, box_id[8], box_x[8], box_w[8], box_c[8];   /* last frame, for "ids" */
+char   box_name[8][9];
+
 
 /* ============================ ISR ==================================== */
 void tick(void) { ms++; }        /* SysTick callback, every 1 ms */
@@ -610,6 +613,33 @@ int cam_init(int tries_max, uint32 wait_ms)
     return 0;
 }
 
+/* The camera sends the class name ("lit" / "unlit") inside each box packet.
+ * Unlearned objects all get ID 0, so the class comes from the name.
+ * Returns 1 = lit, 2 = unlit, 0 = no name found (then the ID is used).  */
+int box_class(int n)
+{
+    int i;
+    for (i = 5; i + 2 < 5 + n; i++) {
+        if (i + 4 < 5 + n && pkt[i] == 'u' && pkt[i + 1] == 'n' && pkt[i + 2] == 'l' &&
+            pkt[i + 3] == 'i' && pkt[i + 4] == 't') return 2;
+        if (pkt[i] == 'l' && pkt[i + 1] == 'i' && pkt[i + 2] == 't' &&
+            (i == 5 || pkt[i - 1] != 'n')) return 1;
+    }
+    return 0;
+}
+
+/* copy the readable text in the packet (the class name), for "ids" */
+void box_text(int n, char *out)
+{
+    int i, j = 0;
+    for (i = 5; i < 5 + n && j < 8; i++) {
+        if (pkt[i] >= 'a' && pkt[i] <= 'z') out[j++] = (char)pkt[i];
+        else if (j >= 3) break;             /* a word of 3+ letters */
+        else j = 0;                         /* stray byte, start over */
+    }
+    out[j] = 0;
+}
+
 /* Ask for boxes and pick the group of lit candles to go to.
  * Lit boxes whose centers are closer than 1.3 box widths are one group.
  * Following a group already: keep the group nearest the last x.
@@ -630,13 +660,16 @@ void cam_read(void)
         id = pkt[5];
         x = (int16)(pkt[7] | (pkt[8] << 8));
         w = (int16)(pkt[11] | (pkt[12] << 8));
-        box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_n++;
+        t = box_class(pkt[4]);                          /* class from the name */
+        if (t == 0) t = (id == CAM_ID_LIT) ? 1 : (id == CAM_ID_UNLIT ? 2 : 0);
+        box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_c[box_n] = t;
+        box_text(pkt[4], box_name[box_n]); box_n++;
         if (w < 6) continue;                            /* too small to trust */
-        if (id == CAM_ID_LIT) {
+        if (t == 1) {
             cam_lit++;
             for (j = nl; j > 0 && lx[j - 1] > x; j--) { lx[j] = lx[j - 1]; lw[j] = lw[j - 1]; }
             lx[j] = x; lw[j] = w; nl++;
-        } else if (id == CAM_ID_UNLIT) cam_unlit++;
+        } else if (t == 2) cam_unlit++;
     }
     cam_new = 1;
     /* group neighbors */
@@ -817,9 +850,11 @@ int main(void)
                     cam_ok = cam_init(1, 2000);
                     xbee(cam_ok ? "yes\r\n" : "NO\r\n");
                 } else if (strcmp(name, "ids") == 0) {
-                    sprintf(msg, "%d boxes (1 = lit, 2 = unlit expected)\r\n", box_n); xbee(msg);
+                    sprintf(msg, "%d boxes\r\n", box_n); xbee(msg);
                     for (m = 0; m < box_n; m++) {
-                        sprintf(msg, "  id %d  x %d  w %d\r\n", box_id[m], box_x[m], box_w[m]); xbee(msg);
+                        sprintf(msg, "  %s  id %d  name \"%s\"  x %d  w %d\r\n",
+                                box_c[m] == 1 ? "LIT  " : (box_c[m] == 2 ? "unlit" : "?    "),
+                                box_id[m], box_name[m], box_x[m], box_w[m]); xbee(msg);
                     }
                 } else if (strcmp(name, "calx") == 0) {
                     if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
