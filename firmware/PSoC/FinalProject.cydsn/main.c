@@ -35,7 +35,8 @@
  * Lit boxes that sit next to each other are one group. The robot sweeps
  * a full turn first, remembers the most lit candles it saw in one group,
  * then turns until it sees a group that big and goes to that one first.
- * The IR array decides when the flame is out (camera only as a backup).
+ * Lit = the camera OR the IR says lit (an IR flame always counts).
+ * Out = the camera AND the IR both say no flame in front of the fan.
  * If a full turn sees nothing lit, it drives to a new spot along a gentle
  * arc and sweeps again (up to MAX_ROAMS times).
  * Unlit candles are ignored. The IR array only checks that the flame is
@@ -1152,7 +1153,7 @@ int main(void)
                     if (mode == 2) {                /* approach test: keep holding */
                         if (!said_hold) { say(CLIP_IN_POSITION); said_hold = 1; }
                     } else {
-                        stop(); state = S_CHECK;    /* IR makes the lit/unlit call up close */
+                        stop(); state = S_CHECK;    /* up close: camera or IR says lit? */
                     }
                 } else said_hold = 0;
                 break;
@@ -1177,16 +1178,15 @@ int main(void)
                  * flame and box jitter doesn't make the robot twitch */
                 if (cam_fresh() && abs(one_err) > ALIGN_TOL_PX) moveRobot(0, 0, clampf(w_cmd, -BLOW_YAW_MAX, BLOW_YAW_MAX));
                 else stop();
-                /* out = the IR sees no flame for CLEAR_FRAMES in a row. The IR
-                 * decides; the camera is only the backup if the IR isn't working.
-                 * Or the safety time limit. */
+                /* out = BOTH: the IR sees no flame for CLEAR_FRAMES in a row
+                 * (skipped if the IR isn't working) AND the camera hasn't seen a
+                 * lit candle in front of the fan for 0.6 s. Or the time limit. */
                 if ((ms - t_state > BLOW_MIN_MS &&
-                     (ir_ok ? ir_clear >= CLEAR_FRAMES : ms - lit_near_t > 600u))
+                     (!ir_ok || ir_clear >= CLEAR_FRAMES) && ms - lit_near_t > 600u)
                     || ms - t_state > BLOW_MAX_MS) {
                     fan_Write(0); stop(); tries++;
                     sprintf(msg, "> fan off after %lu ms (%s)\r\n", (unsigned long)(ms - t_state),
-                            ms - t_state > BLOW_MAX_MS ? "time limit" : (ir_ok ? "IR: no flame" : "camera: no flame")); xbee(msg);
-                    if (ms - lit_near_t < 600u) xbee("> note: camera still sees lit, going by the IR\r\n");
+                            ms - t_state > BLOW_MAX_MS ? "time limit" : "IR and camera: no flame"); xbee(msg);
                     say(CLIP_VERIFYING); state = S_VERIFY;
                 }
                 break;
@@ -1194,10 +1194,14 @@ int main(void)
             case S_CHECK:                           /* up close: is it really lit? IR decides */
                 stop();
                 if (ms - t_state > IR_CHECK_MS) {
-                    if (ir_ok ? (ir_n > 0 && 2 * ir_yes >= ir_n) : (ms - lit_near_t < 600u)) {
+                    /* lit if the IR sees a flame OR the camera sees a lit candle in front */
+                    if ((ir_n > 0 && 2 * ir_yes >= ir_n) || ms - lit_near_t < 600u) {
+                        sprintf(msg, "> lit: IR %s, camera %s\r\n",
+                                (ir_n > 0 && 2 * ir_yes >= ir_n) ? "yes" : "no",
+                                ms - lit_near_t < 600u ? "yes" : "no"); xbee(msg);
                         tries = 0; say(CLIP_BLOWING); state = S_BLOW;
                     } else {
-                        xbee("> IR sees no flame up close\r\n");
+                        xbee("> IR and camera: no flame up close\r\n");
                         say(CLIP_ALREADY_OUT); false_lit++; target_one = 0; state = S_BACKUP;
                     }
                 }
@@ -1206,8 +1210,9 @@ int main(void)
             case S_VERIFY:                          /* IR vote again */
                 stop();
                 if (ms - t_state > VERIFY_MS && !talking()) {
-                    /* IR vote decides; camera only if there were no good IR frames */
-                    if (ir_n > 0 ? 2 * ir_yes < ir_n : ms - lit_near_t > 600u) {
+                    /* out only if BOTH agree: IR vote says no flame (or no good IR
+                     * frames) AND the camera sees no lit candle in front */
+                    if ((ir_n == 0 || 2 * ir_yes < ir_n) && ms - lit_near_t > 600u) {
                         say_wait(CLIP_FLAME_OUT);
                         done++; false_lit = 0; target_one = 0;
                         say(CLIP_BACKING_UP); state = S_BACKUP;
