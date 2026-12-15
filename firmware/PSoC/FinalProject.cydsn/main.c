@@ -52,10 +52,10 @@
  *   calfloor              floor = current ToF reading (no candle in front)
  *   caltarget             target = current ToF reading (candle at 6 in)
  *   calx                  center = current camera x (candle in front of fan)
- *   calw                  wtarget = current box width (lit candle 6 in away)
- *   wtarget               camera box width (px) to stop at
+ *   caly                  ytarget = current bottom edge (lit candle 6 in away)
+ *   ytarget               camera y of the candle's bottom edge to stop at
  *   ykp ykd               heading loop gains
- *   dkp dki dkd           distance loop gains (on box-width pixels while
+ *   dkp dki dkd           distance loop gains (on bottom-edge pixels while
  *                         USE_TOF is 0)
  *   target floor          ToF stop distance / floor reading (mm)
  *   delta                 IR flame threshold (0.1 C above average)
@@ -70,9 +70,9 @@
  * they are final, type show and copy the numbers into the defaults below.
  *
  * Telemetry, one line per loop (armed, or log on):
- *   t_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd
- *   n = lit candles in the group being followed, x/w = that group's
- *   center and width in camera pixels. Temps in 0.1 C.
+ *   t_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd
+ *   n = lit candles in the group being followed, x = its center, bot = the
+ *   y of its lowest box bottom (grows as the robot gets closer). 0.1 C temps.
  * ====================================================================
  */
 #include "project.h"
@@ -236,9 +236,10 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define GIVE_UP_MS      60000u
 #define LOST_MS         900u    /* candle not seen this long = lost           */
 #define ALIGN_TOL_PX    25
-#define USE_TOF         0       /* 0 = stop by camera box width, 1 = by ToF */
-#define W_TOL_PX        8       /* box width within this of wtarget = there  */
-#define W_I_ZONE        40.0f   /* only integrate this close (pixels)        */
+#define USE_TOF         0       /* 0 = stop by where the candle's bottom edge
+                                   sits in the camera image, 1 = by ToF       */
+#define Y_TOL_PX        6       /* bottom edge within this of ytarget = there */
+#define Y_I_ZONE        30.0f   /* only integrate this close (pixels)        */
 #define DIST_TOL_MM     12
 #define HOLD_MS         600u    /* stay in tolerance this long                */
 #define YAW_MAX         450.0f
@@ -260,7 +261,8 @@ float floor_mm = 600;      /* ToF reading with nothing in front               */
 float delta = 60;          /* flame if hottest pixel >= average + delta (0.1 C) */
 float center = 320;        /* camera x of a candle dead ahead of the fan      */
 float cruise = 350;        /* top forward speed while approaching             */
-float wtarget = 150;       /* camera box width (px) with the candle 6 in away */
+float ytarget = 400;       /* camera y of the candle's bottom edge at 6 in
+                              (0 = top of the image, 480 = bottom)           */
 float vol = 25;
 int   mode = 3;
 int   min_duty = 180;      /* smallest PWM compare that turns a wheel on the floor */
@@ -281,11 +283,13 @@ uint8  tof_ok = 0, ir_ok = 0, cam_ok = 0;
 uint16 tof = 0;  uint8 tof_valid = 0;  uint32 tof_t = 0;
 int    ir_max = 0, ir_avg = 0, ir_flame = 0;
 int    cam_n = 0, cam_x = 0, cam_w = 0, cam_err = 0;  /* group being followed */
+int    cam_bot = 0;             /* lowest box bottom in that group (px, 0 = top
+                                   of the image); bigger = candle is closer   */
 uint8  cam_have = 0;  uint32 cam_t = 0;
 int    cam_best = 0;            /* most lit candles in one group, last frame */
 int    cam_lit = 0, cam_unlit = 0;   /* box counts in the last frame        */
 uint8  cam_new = 0;             /* 1 = a new frame arrived                  */
-int    box_n = 0, box_id[8], box_x[8], box_w[8], box_c[8];   /* last frame, for "ids" */
+int    box_n = 0, box_id[8], box_x[8], box_w[8], box_c[8], box_b[8];   /* last frame, for "ids" */
 char   box_name[8][9];
 
 
@@ -644,9 +648,9 @@ void box_text(int n, char *out)
  * which is the closest).                                              */
 void cam_read(void)
 {
-    int total, i, j, t, x, w, id;
-    int lx[8], lw[8], nl = 0;                   /* lit boxes, sorted by x */
-    int g_n[8], g_sum[8], g_w[8], ng = 0;       /* groups                 */
+    int total, i, j, t, x, w, id, b;
+    int lx[8], lw[8], lb[8], nl = 0;            /* lit boxes, sorted by x */
+    int g_n[8], g_sum[8], g_w[8], g_b[8], ng = 0;   /* groups             */
     int best = -1, score, best_score = 99999;
     cam_send(0x01, 0, 0);                               /* GET_RESULT */
     if (!cam_wait(0x1B, 150)) return;
@@ -657,15 +661,16 @@ void cam_read(void)
         id = pkt[5];
         x = (int16)(pkt[7] | (pkt[8] << 8));
         w = (int16)(pkt[11] | (pkt[12] << 8));
+        b = (int16)(pkt[9] | (pkt[10] << 8)) + (int16)(pkt[13] | (pkt[14] << 8)) / 2;  /* y + h/2 */
         t = box_class(pkt[4]);                          /* class from the name */
         if (t == 0) t = (id == CAM_ID_LIT) ? 1 : (id == CAM_ID_UNLIT ? 2 : 0);
-        box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_c[box_n] = t;
+        box_id[box_n] = id; box_x[box_n] = x; box_w[box_n] = w; box_c[box_n] = t; box_b[box_n] = b;
         box_text(pkt[4], box_name[box_n]); box_n++;
         if (w < 6) continue;                            /* too small to trust */
         if (t == 1) {
             cam_lit++;
-            for (j = nl; j > 0 && lx[j - 1] > x; j--) { lx[j] = lx[j - 1]; lw[j] = lw[j - 1]; }
-            lx[j] = x; lw[j] = w; nl++;
+            for (j = nl; j > 0 && lx[j - 1] > x; j--) { lx[j] = lx[j - 1]; lw[j] = lw[j - 1]; lb[j] = lb[j - 1]; }
+            lx[j] = x; lw[j] = w; lb[j] = b; nl++;
         } else if (t == 2) cam_unlit++;
     }
     cam_new = 1;
@@ -675,8 +680,9 @@ void cam_read(void)
         if (i > 0 && (lx[i] - lx[i - 1]) * 10 < 13 * t) {
             g_n[ng - 1]++; g_sum[ng - 1] += lx[i];
             if (lw[i] > g_w[ng - 1]) g_w[ng - 1] = lw[i];
+            if (lb[i] > g_b[ng - 1]) g_b[ng - 1] = lb[i];
         } else {
-            g_n[ng] = 1; g_sum[ng] = lx[i]; g_w[ng] = lw[i]; ng++;
+            g_n[ng] = 1; g_sum[ng] = lx[i]; g_w[ng] = lw[i]; g_b[ng] = lb[i]; ng++;
         }
     }
     cam_best = 0;
@@ -691,6 +697,7 @@ void cam_read(void)
         cam_n = g_n[best];
         cam_x = g_sum[best] / g_n[best];
         cam_w = g_w[best];
+        cam_bot = g_b[best];
         cam_err = camsign * (cam_x - (int)center);
         cam_have = 1;
         cam_t = ms;
@@ -765,7 +772,7 @@ int main(void)
                 state = S_LOOK; prev_state = -1;
                 t_search = ms; done = 0; cam_have = 0;
                 scan_step = 0; scan_best = 0; scan_phase = 0; look_best = 0; frame_prev = 0;
-                xbee("ARMED\r\nt_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
+                xbee("ARMED\r\nt_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
                 say(CLIP_SEARCHING);
             }
         }
@@ -801,7 +808,7 @@ int main(void)
                     xbee(msg);
                     sprintf(msg, "target=%.0f floor=%.0f delta=%.0f center=%.0f cruise=%.0f vol=%.0f\r\n", target, floor_mm, delta, center, cruise, vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d steps=%d camsign=%d wtarget=%.0f\r\n", min_duty, scan_steps, camsign, wtarget);
+                    sprintf(msg, "minduty=%d steps=%d camsign=%d ytarget=%.0f\r\n", min_duty, scan_steps, camsign, ytarget);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -812,7 +819,7 @@ int main(void)
                     xbee("Disarm first\r\n");
                 } else if (strcmp(name, "log") == 0) {
                     log_on = !log_on;
-                    xbee(log_on ? "log on\r\nt_ms,state,n,x,w,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n" : "log off\r\n");
+                    xbee(log_on ? "log on\r\nt_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n" : "log off\r\n");
                 } else if (strcmp(name, "scan") == 0) {
                     for (a = 0x08; a < 0x78; a++) {
                         if (I2C_MasterSendStart(a, I2C_WRITE_XFER_MODE) == I2C_MSTR_NO_ERROR) {
@@ -852,13 +859,13 @@ int main(void)
                 } else if (strcmp(name, "ids") == 0) {
                     sprintf(msg, "%d boxes\r\n", box_n); xbee(msg);
                     for (m = 0; m < box_n; m++) {
-                        sprintf(msg, "  %s  id %d  name \"%s\"  x %d  w %d\r\n",
+                        sprintf(msg, "  %s  id %d  name \"%s\"  x %d  w %d  bottom %d\r\n",
                                 box_c[m] == 1 ? "LIT  " : (box_c[m] == 2 ? "unlit" : "?    "),
-                                box_id[m], box_name[m], box_x[m], box_w[m]); xbee(msg);
+                                box_id[m], box_name[m], box_x[m], box_w[m], box_b[m]); xbee(msg);
                     }
-                } else if (strcmp(name, "calw") == 0) {
+                } else if (strcmp(name, "caly") == 0) {
                     if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
-                    else { wtarget = cam_w; sprintf(msg, "wtarget = %.0f\r\n", wtarget); xbee(msg); }
+                    else { ytarget = cam_bot; sprintf(msg, "ytarget = %.0f\r\n", ytarget); xbee(msg); }
                 } else if (strcmp(name, "calx") == 0) {
                     if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
                     else { center = cam_x; sprintf(msg, "center = %.0f\r\n", center); xbee(msg); }
@@ -887,7 +894,7 @@ int main(void)
                     else if (strcmp(name, "delta") == 0 && value >= 5 && value <= 500) delta = value;
                     else if (strcmp(name, "center") == 0 && value >= 0 && value <= 640) center = value;
                     else if (strcmp(name, "cruise") == 0 && value >= 0 && value <= 1000) cruise = value;
-                    else if (strcmp(name, "wtarget") == 0 && value >= 10 && value <= 640) wtarget = value;
+                    else if (strcmp(name, "ytarget") == 0 && value >= 10 && value <= 480) ytarget = value;
                     else if (strcmp(name, "vol") == 0 && value >= 0 && value <= 30) { vol = value; speaker_volume(); }
                     else ok = 0;
 
@@ -994,20 +1001,20 @@ int main(void)
                 break;
 
             case S_APPROACH:
-                if (!USE_TOF) {                     /* distance from the camera: box width */
+                if (!USE_TOF) {                     /* distance from the camera: box bottom */
                     if (!cam_fresh()) {
                         stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; scan_step = 0; state = S_LOOK; break;
                     }
-                    e = wtarget - (float)cam_w;     /* + = too far (box too small) */
+                    e = ytarget - (float)cam_bot;   /* + = too far (bottom still above the target line) */
                     dt = (ms - dist_t) / 1000.0f;
                     d = 0;
                     if (dist_t && dt > 0 && dt < 0.5f) {
                         d = (e - dist_prev) / dt;
-                        dist_i = (absf(e) < W_I_ZONE) ? clampf(dist_i + dki * e * dt, -DIST_I_MAX, DIST_I_MAX) : 0;
+                        dist_i = (absf(e) < Y_I_ZONE) ? clampf(dist_i + dki * e * dt, -DIST_I_MAX, DIST_I_MAX) : 0;
                     }
                     dist_prev = e; dist_t = ms;
                     vx = clampf(dkp * e + dist_i + dkd * d, -DIST_MAX, cruise);
-                    if (absf(e) <= W_TOL_PX) { if (!t_ok) t_ok = ms; } else t_ok = 0;
+                    if (absf(e) <= Y_TOL_PX) { if (!t_ok) t_ok = ms; } else t_ok = 0;
                 } else if (tof_sees_candle()) {     /* ToF version, for later */
                     e = (float)tof - target;        /* + = too far */
                     dt = (ms - dist_t) / 1000.0f;
@@ -1082,7 +1089,7 @@ int main(void)
         if (armed || log_on) {
             sprintf(msg, "%lu,%s,%d,%d,%d,%d,%u,%d,%d,%d,%d,%d,%d\r\n",
                     (unsigned long)ms, armed ? STATE_NAME[state] : "-",
-                    cam_n, cam_x, cam_w, cam_err, tof, tof_valid,
+                    cam_n, cam_x, cam_bot, cam_err, tof, tof_valid,
                     ir_max, ir_avg, ir_flame, (int)vx, (int)w_cmd);
             xbee(msg);
         }
