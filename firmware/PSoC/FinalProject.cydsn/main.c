@@ -1195,7 +1195,7 @@ int main(void)
                          * phase 1: keep turning until one about that hot is in view. */
                         if (scan_phase == 0 && t > scan_best) scan_best = t;
                         if (hottest && scan_phase == 0) say(CLIP_FLAME_YES);   /* "Flame detected." */
-                        if (!hottest || (scan_phase == 1 && 4 * t >= 3 * scan_best)) {
+                        if (!hottest || (scan_phase == 1 && 3 * t >= 2 * scan_best)) {   /* two-thirds as hot is fine (IR reading varies with aim) */
                             sprintf(msg, "GOING TO GROUP OF %d LIT (heat %d)\r\n", conf_min, t); xbee(msg);
                             say(CLIP_FOUND); cam_have = 0; roams = 0; target_one = 1; state = S_ALIGN;
                         }
@@ -1222,9 +1222,10 @@ int main(void)
                     scan_phase = 1; t_sweep = ms; passed = 0;
                     sprintf(msg, "SWEEP DONE, HOTTEST GROUP HEAT %d\r\n", scan_best); xbee(msg);
                     say(CLIP_ALIGNING);             /* "Turning to face the candle." */
-                } else if (scan_phase == 1 && ms - t_sweep > 2u * (uint32)sweep_ms) {
-                    t_sweep = ms;                       /* never found it again: settle for less */
-                    scan_best = scan_best * 3 / 4;     /* accept a cooler one */
+                } else if (scan_phase == 1 && scan_best > 1 && ms - t_sweep > (uint32)sweep_ms + 1000u) {
+                    /* a whole turn without finding it again: take the next lit one */
+                    xbee("> didn't find the hottest again, taking the next lit one\r\n");
+                    scan_best = 1; passed = 0; say(CLIP_SEARCHING);   /* "Searching for a candle." */
                 }
                 break;
 
