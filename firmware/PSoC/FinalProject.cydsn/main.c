@@ -67,7 +67,8 @@
  *   vol                   speaker volume 0..30
  *   minduty               smallest PWM compare that moves the robot (0..900)
  *   maxduty               PWM compare at full speed (100..999)
- *   steps                 turn+look bursts in one full turn (4..100)
+ *   scanspeed             turn command while searching (smooth spin)
+ *   sweepms               ms for one full turn at scanspeed (time it once)
  *   camsign               1 or -1: flip if mode 1 turns away from the candle
  *   litmin                ignore "lit" boxes with a score below this (0 = off)
  *
@@ -235,8 +236,6 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define ADDR_IR         0x69
 
 #define SEARCH_TURN     550     /* rotation command while searching           */
-#define TURN_MS         300     /* turn burst ...                             */
-#define LOOK_MS         350     /* ... then stop and look                     */
 #define GIVE_UP_MS      240000u /* overall search limit                      */
 #define ROAM_MS         1500u   /* drive to a new spot after a sweep that saw no
                                    lit candle: 1.5 s, then 1 s longer each time,
@@ -284,15 +283,16 @@ float vol = 25;
 int   mode = 3;
 int   min_duty = 300;      /* smallest PWM compare that moves the robot on the floor */
 int   max_duty = 900;      /* top PWM compare (of 999) at full speed          */
-int   scan_steps = 24;     /* turn+look bursts in one full turn (count them)  */
+float scan_speed = 400;    /* turn command while searching (smooth spin)      */
+int   sweep_ms = 8000;     /* time for one full turn at scan_speed (time it)  */
 int   camsign = 1;
 int   litmin = 0;          /* lit box must have score >= this (byte 1 of the box
                               data, see "ids"; 0 = off)                       */           /* -1 if mode 1 turns away from the candle         */
 
 /* ============================ STATE ================================== */
-enum { S_LOOK, S_TURN, S_ALIGN, S_APPROACH, S_BLOW, S_VERIFY,
+enum { S_LOOK, S_ALIGN, S_APPROACH, S_BLOW, S_VERIFY,
        S_BACKUP, S_TURNAWAY, S_ROAM, S_DONE };
-const char *STATE_NAME[] = { "LOOK", "TURN", "ALIGN", "APPROACH",
+const char *STATE_NAME[] = { "SEARCH", "ALIGN", "APPROACH",
                              "BLOW", "VERIFY", "BACKUP", "TURNAWAY", "ROAM", "DONE" };
 
 volatile uint32 ms = 0;           /* 1 ms clock from SysTick */
@@ -752,7 +752,8 @@ int main(void)
     int state = S_LOOK, prev_state = -1;
     uint32 t_state = 0, t_search = 0, t_ok = 0, t_ir = 0, t_lcd = 0, t_btn = 0, t_cam = 0;
     uint8 said_hold = 0;
-    int scan_step = 0, scan_best = 0, scan_phase = 0, look_best = 0, frame_prev = 0, roams = 0;
+    int scan_best = 0, scan_phase = 0, frame_prev = 0, roams = 0;
+    uint32 t_sweep = 0;
     int ir_yes = 0, ir_n = 0, ir_clear = 0, tries = 0, done = 0;
     /* control */
     float w_cmd = 0, vx = 0, e, d, dt;
@@ -809,7 +810,7 @@ int main(void)
                 armed = 1;
                 state = S_LOOK; prev_state = -1;
                 t_search = ms; done = 0; cam_have = 0;
-                scan_step = 0; scan_best = 0; scan_phase = 0; look_best = 0; frame_prev = 0; roams = 0;
+                scan_best = 0; scan_phase = 0; frame_prev = 0; roams = 0; t_sweep = ms;
                 xbee("ARMED\r\nt_ms,state,n,x,bot,err,tof,tof_ok,ir_max,ir_avg,flame,vx,w_cmd\r\n");
                 say(CLIP_SEARCHING);
             }
@@ -848,7 +849,7 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d maxduty=%d steps=%d camsign=%d ytarget=%d litmin=%d\r\n", min_duty, max_duty, scan_steps, camsign, (int)ytarget, litmin);
+                    sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -924,7 +925,8 @@ int main(void)
                     else if (strcmp(name, "litmin") == 0 && value >= 0 && value <= 255) litmin = (int)value;
                     else if (strcmp(name, "minduty") == 0 && value >= 0 && value <= 900) min_duty = (int)value;
                     else if (strcmp(name, "maxduty") == 0 && value >= 100 && value <= 999) max_duty = (int)value;
-                    else if (strcmp(name, "steps") == 0 && value >= 4 && value <= 100) scan_steps = (int)value;
+                    else if (strcmp(name, "scanspeed") == 0 && value >= 50 && value <= 1000) scan_speed = value;
+                    else if (strcmp(name, "sweepms") == 0 && value >= 1000 && value <= 60000) sweep_ms = (int)value;
                     else if (strcmp(name, "camsign") == 0 && (value == 1 || value == -1)) camsign = (int)value;
                     else if (strcmp(name, "ykp") == 0 && value >= 0 && value <= 20) ykp = value;
                     else if (strcmp(name, "ykd") == 0 && value >= 0 && value <= 5) ykd = value;
@@ -977,8 +979,8 @@ int main(void)
                 t_ok = 0;
                 ir_yes = 0; ir_n = 0; ir_clear = 0;
                 yaw_t = 0; dist_t = 0; dist_i = 0;
-                if (state == S_LOOK) { look_best = 0; frame_prev = 0; cam_new = 0; }
-                if (state != S_LOOK && state != S_TURN) {    /* search steps print below */
+                if (state == S_LOOK) { frame_prev = 0; cam_new = 0; }
+                if (state != S_LOOK) {              /* the search prints its own lines */
                     sprintf(msg, "> %s\r\n", STATE_NAME[state]); xbee(msg);
                 }
             }
@@ -995,61 +997,52 @@ int main(void)
 
             switch (state)
             {
-            case S_LOOK:                            /* stopped, count lit candles */
-                stop();
-                if (cam_new) {                      /* a group must show up in 2 frames */
-                    cam_new = 0;
-                    t = (cam_best < frame_prev) ? cam_best : frame_prev;
-                    if (t > look_best) look_best = t;
-                    frame_prev = cam_best;
+            case S_LOOK:            /* spin slowly and smoothly, counting lit candles */
+                moveRobot(0, 0, scan_speed);
+                if (!cam_new) break;
+                cam_new = 0;
+                t = (cam_best < frame_prev) ? cam_best : frame_prev;   /* seen in 2 frames in a row */
+                frame_prev = cam_best;
+                /* phase 0: spin one full turn and remember the biggest lit group.
+                 * phase 1: keep spinning until a group that big is in view. */
+                if (scan_phase == 0 && t > scan_best) {
+                    scan_best = t;
+                    sprintf(msg, "> saw a group of %d lit\r\n", t); xbee(msg);
                 }
-                if (ms - t_state < LOOK_MS) break;
-                /* phase 0: sweep a full turn and remember the biggest group.
-                 * phase 1: keep turning until a group that big is in view. */
-                if (look_best > scan_best && scan_phase == 0) scan_best = look_best;
-                if (look_best > 0 && (look_best >= MAX_GROUP ||
-                                      (scan_phase == 1 && look_best >= scan_best))) {
-                    sprintf(msg, "GOING TO GROUP OF %d LIT\r\n", look_best); xbee(msg);
+                if (t > 0 && (t >= MAX_GROUP || (scan_phase == 1 && t >= scan_best))) {
+                    stop();
+                    sprintf(msg, "GOING TO GROUP OF %d LIT\r\n", t); xbee(msg);
                     say(CLIP_FOUND); cam_have = 0; roams = 0; state = S_ALIGN;
                 } else if (ms - t_search > GIVE_UP_MS) {
-                    say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP); armed = 0; xbee("GAVE UP\r\n");
-                } else {
-                    scan_step++;
-                    sprintf(msg, "> %s step %d, lit group now %d, best %d\r\n",
-                            scan_phase ? "seek" : "sweep", scan_step, look_best, scan_best); xbee(msg);
-                    if (scan_phase == 0 && scan_step >= scan_steps) {
-                        if (scan_best == 0) {           /* nothing lit seen from here */
-                            if (roams < (done ? 2 : MAX_ROAMS)) {   /* move somewhere new, sweep again */
-                                roams++; scan_step = 0;
-                                sprintf(msg, "> nothing lit here, moving (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
-                                state = S_ROAM; break;
-                            }
-                            say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP);
-                            xbee(done ? "ALL OUT\r\n" : "GAVE UP\r\n");
-                            state = S_DONE; break;
+                    stop(); say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP); xbee("GAVE UP\r\n"); state = S_DONE;
+                } else if (scan_phase == 0 && ms - t_sweep > (uint32)sweep_ms) {   /* full turn done */
+                    if (scan_best == 0) {               /* nothing lit seen from here */
+                        stop();
+                        if (roams < (done ? 2 : MAX_ROAMS)) {   /* move somewhere new, sweep again */
+                            roams++;
+                            sprintf(msg, "> nothing lit here, moving (%d of %d)\r\n", roams, done ? 2 : MAX_ROAMS); xbee(msg);
+                            state = S_ROAM; break;
                         }
-                        scan_phase = 1; scan_step = 0;
-                        sprintf(msg, "SWEEP DONE, BEST GROUP %d LIT\r\n", scan_best); xbee(msg);
-                    } else if (scan_phase == 1 && scan_step >= 2 * scan_steps) {
-                        scan_step = 0;                  /* never found it again: settle for less */
-                        if (scan_best > 1) scan_best--;
+                        say(done ? CLIP_ALL_DONE : CLIP_GIVE_UP);
+                        xbee(done ? "ALL OUT\r\n" : "GAVE UP\r\n");
+                        state = S_DONE; break;
                     }
-                    state = S_TURN;
+                    scan_phase = 1; t_sweep = ms;
+                    sprintf(msg, "SWEEP DONE, BEST GROUP %d LIT\r\n", scan_best); xbee(msg);
+                } else if (scan_phase == 1 && ms - t_sweep > 2u * (uint32)sweep_ms) {
+                    t_sweep = ms;                       /* never found it again: settle for less */
+                    if (scan_best > 1) scan_best--;
                 }
                 break;
 
             case S_ROAM:                            /* drive along a gentle arc */
                 moveRobot(ROAM_SPEED, 0, ROAM_TURN);
-                if (ms - t_state > ROAM_MS + 1000u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; state = S_LOOK; }
+                if (ms - t_state > ROAM_MS + 1000u * (roams - 1)) { stop(); scan_phase = 0; scan_best = 0; t_sweep = ms; state = S_LOOK; }
                 break;
 
-            case S_TURN:                            /* short turn burst */
-                moveRobot(0, 0, SEARCH_TURN);
-                if (ms - t_state > TURN_MS) { stop(); state = S_LOOK; }
-                break;
 
             case S_ALIGN:                           /* rotate until centered */
-                if (!cam_fresh()) { stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; scan_step = 0; state = S_LOOK; break; }
+                if (!cam_fresh()) { stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; break; }
                 moveRobot(0, 0, w_cmd);
                 if (abs(cam_err) <= ALIGN_TOL_PX) { if (!t_ok) t_ok = ms; } else t_ok = 0;
                 if (mode != 1 && t_ok && ms - t_ok > 400u) {      /* mode 1 keeps tracking */
@@ -1061,7 +1054,7 @@ int main(void)
             case S_APPROACH:
                 if (!USE_TOF) {                     /* distance from the camera: box bottom */
                     if (!cam_fresh()) {
-                        stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; scan_step = 0; state = S_LOOK; break;
+                        stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; break;
                     }
                     e = ytarget - (float)cam_bot;   /* + = too far (bottom still above the target line) */
                     dt = (ms - dist_t) / 1000.0f;
@@ -1087,7 +1080,7 @@ int main(void)
                 } else if (cam_fresh()) {
                     vx = cruise; dist_t = 0; t_ok = 0;
                 } else {
-                    stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; scan_step = 0; state = S_LOOK; break;
+                    stop(); say(CLIP_LOST); t_search = ms; scan_phase = 1; t_sweep = ms; state = S_LOOK; break;
                 }
                 moveRobot(vx, 0, w_cmd);
                 if (t_ok && ms - t_ok > HOLD_MS) {
@@ -1142,7 +1135,7 @@ int main(void)
                 moveRobot(0, 0, SEARCH_TURN);
                 if (ms - t_state > 1400u) {
                     stop(); cam_have = 0; t_search = ms; say(CLIP_NEXT);
-                    scan_step = 0; scan_best = 0; scan_phase = 0;   /* new sweep */
+                    scan_best = 0; scan_phase = 0; t_sweep = ms;   /* new sweep */
                     state = S_LOOK;
                 }
                 break;
