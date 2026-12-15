@@ -17,8 +17,7 @@
  * Files: just main.c. The voice clip list is in the VOICE CLIPS section.
  * Voice clips: /01.mp3 ... /39.mp3 in the DFPlayer's top folder.
  *
- * Build setting needed for %.2f: Project > Build Settings > ARM GCC >
- * Linker > General > Enable Float printf = True
+ * No float printf needed: settings print as integers / x.xx.
  *
  * Arm/disarm:
  *   SW2 toggles. 'x' typed at the start of a line disarms at once (kill switch).
@@ -312,6 +311,11 @@ void lcd(const char *top, const char *bottom)
     sprintf(l, "%-16.16s", top);    LCD_Position(0, 0); LCD_PrintString(l);
     sprintf(l, "%-16.16s", bottom); LCD_Position(1, 0); LCD_PrintString(l);
 }
+
+/* print floats without needing float printf: H(v) = v * 100 as an int,
+ * shown with "%d.%02d" as H(v) / 100, abs(H(v) % 100)                 */
+#define H(v)   ((int)((v) * 100.0f + ((v) < 0 ? -0.5f : 0.5f)))
+#define F2(v)  H(v) / 100, abs(H(v) % 100)
 
 float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 float absf(float v) { return v < 0 ? -v : v; }
@@ -818,11 +822,13 @@ int main(void)
                     /* blank line */
                 } else if (strcmp(name, "show") == 0) {
                     if (ir_ok) ir_read();                   /* fresh IR numbers */
-                    sprintf(msg, "mode=%d ykp=%.2f ykd=%.2f dkp=%.2f dki=%.2f dkd=%.2f\r\n", mode, ykp, ykd, dkp, dki, dkd);
+                    sprintf(msg, "mode=%d ykp=%d.%02d ykd=%d.%02d dkp=%d.%02d dki=%d.%02d dkd=%d.%02d\r\n",
+                            mode, F2(ykp), F2(ykd), F2(dkp), F2(dki), F2(dkd));
                     xbee(msg);
-                    sprintf(msg, "target=%.0f floor=%.0f delta=%.0f center=%.0f cruise=%.0f vol=%.0f\r\n", target, floor_mm, delta, center, cruise, vol);
+                    sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
+                            (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
-                    sprintf(msg, "minduty=%d steps=%d camsign=%d ytarget=%.0f\r\n", min_duty, scan_steps, camsign, ytarget);
+                    sprintf(msg, "minduty=%d steps=%d camsign=%d ytarget=%d\r\n", min_duty, scan_steps, camsign, (int)ytarget);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
                             tof_ok, tof, tof_valid, ir_ok, ir_max, ir_avg, ir_bad, cam_ok, cam_n, cam_x, cam_w);
@@ -861,10 +867,10 @@ int main(void)
                     say(CLIP_FAN_ON); fan_Write(1); CyDelay(2000); fan_Write(0);
                 } else if (strcmp(name, "calfloor") == 0) {
                     floor_mm = tof;
-                    sprintf(msg, "floor = %.0f\r\n", floor_mm); xbee(msg);
+                    sprintf(msg, "floor = %d\r\n", (int)floor_mm); xbee(msg);
                 } else if (strcmp(name, "caltarget") == 0) {
                     target = tof;
-                    sprintf(msg, "target = %.0f\r\n", target); xbee(msg);
+                    sprintf(msg, "target = %d\r\n", (int)target); xbee(msg);
                 } else if (strcmp(name, "cam") == 0) {
                     sprintf(msg, "camera on I2C_CAM: %s, protocol reply: ", cam_on_bus() ? "yes" : "NO");
                     xbee(msg);
@@ -879,10 +885,10 @@ int main(void)
                     }
                 } else if (strcmp(name, "caly") == 0) {
                     if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
-                    else { ytarget = cam_bot; sprintf(msg, "ytarget = %.0f\r\n", ytarget); xbee(msg); }
+                    else { ytarget = cam_bot; sprintf(msg, "ytarget = %d\r\n", (int)ytarget); xbee(msg); }
                 } else if (strcmp(name, "calx") == 0) {
                     if (cam_n == 0) xbee("No lit candle, cannot cal\r\n");
-                    else { center = cam_x; sprintf(msg, "center = %.0f\r\n", center); xbee(msg); }
+                    else { center = cam_x; sprintf(msg, "center = %d\r\n", (int)center); xbee(msg); }
                 } else {
                     /* name <value> commands, with allowed ranges */
                     if (!ok) {}
@@ -912,7 +918,7 @@ int main(void)
                     else if (strcmp(name, "vol") == 0 && value >= 0 && value <= 30) { vol = value; speaker_volume(); }
                     else ok = 0;
 
-                    if (ok) { sprintf(msg, "%s = %.2f\r\n", name, value); xbee(msg); }
+                    if (ok) { sprintf(msg, "%s = %s%d.%02d\r\n", name, (value < 0 && value > -1) ? "-" : "", F2(value)); xbee(msg); }
                     else xbee("Invalid command\r\n");
                 }
             }
