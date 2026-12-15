@@ -303,7 +303,7 @@ int   sweep_ms = 8000;
 int   lit_ms = 800;
 int   scan_step = 400;     /* search: turn this many ms ...                   */
 int   scan_look = 0;       /* ... then stop and look this many ms (0 = just spin slowly) */
-int   hottest = 0;         /* 1 = look all the way around first and go to the hottest
+int   hottest = 1;         /* 1 = look all the way around first and go to the hottest
                               group; 0 = go to the first lit candle confirmed (faster) */
 int   creep_ms = 300;      /* after the camera stop line, creep forward this
                               long so the fan is close enough               */        /* a lit group must stay lit this long (robot stopped)
@@ -1146,11 +1146,11 @@ int main(void)
                             t_step = ms;
                         }
                     }
-                    if (t == 0) passed = 0;         /* the last group has left the middle */
+                    if (t == 0 && ms - lit_near_t > 1000u) passed = 0;   /* the last group has left the middle (for 1 s) */
                     if (t > 0 && !passed) {         /* something lit: stop and watch it */
                         stop(); confirming = 1; t_conf = ms; conf_min = t; conf_heat = 0;
                         conf_irn = 0; conf_iry = 0;
-                        if (ms - t_step >= (uint32)scan_step) {   /* was already looking */
+                        if (scan_look > 0 && ms - t_step >= (uint32)scan_step) {   /* was already looking */
                             t_sweep += ms - t_step - (uint32)scan_step;
                         }
                         t_step = 0;
@@ -1187,6 +1187,7 @@ int main(void)
                         /* phase 0: one full turn, remember the hottest group.
                          * phase 1: keep turning until one about that hot is in view. */
                         if (scan_phase == 0 && t > scan_best) scan_best = t;
+                        if (hottest && scan_phase == 0) say(CLIP_FLAME_YES);   /* "Flame detected." */
                         if (!hottest || (scan_phase == 1 && 4 * t >= 3 * scan_best)) {
                             sprintf(msg, "GOING TO GROUP OF %d LIT (heat %d)\r\n", conf_min, t); xbee(msg);
                             say(CLIP_FOUND); cam_have = 0; roams = 0; target_one = 1; state = S_ALIGN;
@@ -1213,6 +1214,7 @@ int main(void)
                     }
                     scan_phase = 1; t_sweep = ms; passed = 0;
                     sprintf(msg, "SWEEP DONE, HOTTEST GROUP HEAT %d\r\n", scan_best); xbee(msg);
+                    say(CLIP_ALIGNING);             /* "Turning to face the candle." */
                 } else if (scan_phase == 1 && ms - t_sweep > 2u * (uint32)sweep_ms) {
                     t_sweep = ms;                       /* never found it again: settle for less */
                     scan_best = scan_best * 3 / 4;     /* accept a cooler one */
@@ -1295,7 +1297,7 @@ int main(void)
                  * another one is lit: fan off, go up to that one */
                 /* the lit candle we follow is clearly not at blowing distance
                  * (we slid onto a neighbor) for 1 s: fan off, drive up to it */
-                if (cam_fresh() && (float)cam_bot < ytarget - 3 * Y_TOL_PX) {   /* farther than the line */
+                if (cam_fresh() && (float)cam_bot < ytarget - Y_TOL_PX) {   /* farther than the line */
                     if (!t_far) t_far = ms;
                     if (ms - t_far > 1000u) {
                         fan_Write(0); stop();
