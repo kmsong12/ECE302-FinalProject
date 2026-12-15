@@ -35,8 +35,9 @@
  * Lit boxes that sit next to each other are one group. The robot sweeps
  * a full turn first, remembers the most lit candles it saw in one group,
  * then turns until it sees a group that big and goes to that one first.
- * Lit = the camera OR the IR says lit (an IR flame always counts).
- * Out = the camera AND the IR both say no flame in front of the fan.
+ * Lit or out is one flame score from both sensors over a 1.5 s window:
+ * (2 x IR% + camera%) / 3, lit if >= 30. After blowing it waits 2 s for
+ * the wick and glass to cool before judging.
  * If a full turn sees nothing lit, it drives to a new spot along a gentle
  * arc and sweeps again (up to MAX_ROAMS times).
  * Unlit candles are ignored. The IR array only checks that the flame is
@@ -75,6 +76,8 @@
  *   litmin                ignore "lit" boxes with a score below this (0 = off)
  *   edge                  ignore boxes this many px from the left/right edge
  *   littime               ms a lit group must stay lit (robot stopped) to count
+ *   irweight              how much more the IR counts than the camera (2)
+ *   litscore              flame score (0-100) at or above which = lit (30)
  *
  * Calibration values are XBee settings so nothing needs reflashing. When
  * they are final, type show and copy the numbers into the defaults below.
@@ -261,7 +264,6 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
 #define DIST_MAX        420.0f
 #define DIST_I_ZONE     60.0f   /* only integrate this close to the target    */
 #define DIST_I_MAX      210.0f  /* integral limit                             */
-#define IR_CHECK_MS     1000u   /* up-close IR check before blowing           */
 #define VERIFY_MS       2200u   /* after blowing: 1 s for smoke to clear + look */
 #define BLOW_MIN_MS     1500u   /* fan on at least this long                  */
 #define BLOW_MAX_MS     15000u  /* safety limit: fan off after this no matter what */
@@ -271,8 +273,9 @@ static const char *const CLIP_TEXT[CLIP_COUNT] = {
                                    this between frames (else it's another one) */
 #define STEER_DEAD      10      /* ignore aiming errors smaller than this (px) */
 #define BLOW_YAW_MAX    250.0f  /* gentler turning while blowing              */
-#define CLEAR_FRAMES    10      /* IR frames in a row with no flame = it's out
-                                   (10 frames/s, so 1 s)                      */
+#define WINDOW_MS       1500u   /* each lit/out judgement looks at this long  */
+#define HEAT_MS         2000u   /* after the fan: wait this long for the wick
+                                   and glass to cool before judging           */
 #define BLOW_TRIES      3
 
 /* ====================== TUNABLE OVER XBEE =========================== */
@@ -787,6 +790,38 @@ void cam_read(void)
 
 uint8 cam_fresh(void) { return cam_have && (ms - cam_t) < LOST_MS; }
 
+/* ---------- Flame score: one simple rule that weighs both sensors ----------
+ * In a judging window, IR% = IR frames showing a flame, CAM% = camera frames
+ * with a lit candle in front of the fan.
+ *   score = (irweight * IR% + CAM%) / (irweight + 1)      (0..100)
+ *   lit if score >= litscore   (low on purpose: unsure = still lit)
+ * If either sensor had no frames, the other one alone decides.       */
+int ir_n = 0, ir_yes = 0, cam_vn = 0, cam_vy = 0;
+uint8 judging = 0, cam_new_vote = 0;
+int ir_weight = 2;          /* how much more the IR counts than the camera */
+int lit_score = 30;         /* score at or above this = lit                */
+
+void vote_reset(void) { ir_n = ir_yes = cam_vn = cam_vy = 0; }
+
+int flame_score(void)
+{
+    int pi = ir_n ? 100 * ir_yes / ir_n : -1;
+    int pc = cam_vn ? 100 * cam_vy / cam_vn : -1;
+    if (pi < 0 && pc < 0) return 100;           /* no data: assume still lit */
+    if (pi < 0) return pc;
+    if (pc < 0) return pi;
+    return (ir_weight * pi + pc) / (ir_weight + 1);
+}
+
+uint8 flame_lit(const char *where)              /* decide, and print why */
+{
+    int sc = flame_score();
+    sprintf(msg, "> %s: flame score %d (IR %d/%d, camera %d/%d) -> %s\r\n", where, sc,
+            ir_yes, ir_n, cam_vy, cam_vn, sc >= lit_score ? "LIT" : "out");
+    xbee(msg);
+    return sc >= lit_score;
+}
+
 /* ============================== MAIN ============================== */
 int main(void)
 {
@@ -799,9 +834,9 @@ int main(void)
     int confirming = 0, passed = 0, conf_min = 0;
     int n_lit_f = 0, n_all_f = 0;
     uint32 t_last_lit = 0;
-    uint32 t_conf = 0;
+    uint32 t_conf = 0, t_win = 0, t_far = 0;
     uint32 t_sweep = 0;
-    int ir_yes = 0, ir_n = 0, ir_clear = 0, tries = 0, done = 0;
+    int tries = 0, done = 0;
     /* control */
     float w_cmd = 0, vx = 0, e, d, dt;
     float yaw_prev = 0, dist_prev = 0, dist_i = 0;
@@ -896,6 +931,8 @@ int main(void)
                     sprintf(msg, "target=%d floor=%d delta=%d center=%d cruise=%d vol=%d\r\n",
                             (int)target, (int)floor_mm, (int)delta, (int)center, (int)cruise, (int)vol);
                     xbee(msg);
+                    sprintf(msg, "irweight=%d litscore=%d delta=%d\r\n", ir_weight, lit_score, (int)delta);
+                    xbee(msg);
                     sprintf(msg, "minduty=%d maxduty=%d scanspeed=%d sweepms=%d camsign=%d ytarget=%d litmin=%d edge=%d littime=%d\r\n", min_duty, max_duty, (int)scan_speed, sweep_ms, camsign, (int)ytarget, litmin, edge_px, lit_ms);
                     xbee(msg);
                     sprintf(msg, "ToF %d (%u mm valid %d)  IR %d (max %d avg %d bad %u)  Cam %d (n %d x %d w %d)\r\n",
@@ -969,6 +1006,8 @@ int main(void)
                         setMotor(m + 1, -600); CyDelay(1000);
                         setMotor(m + 1, 0);
                     }
+                    else if (strcmp(name, "irweight") == 0 && value >= 0 && value <= 10) ir_weight = (int)value;
+                    else if (strcmp(name, "litscore") == 0 && value >= 0 && value <= 100) lit_score = (int)value;
                     else if (strcmp(name, "littime") == 0 && value >= 0 && value <= 5000) lit_ms = (int)value;
                     else if (strcmp(name, "edge") == 0 && value >= 0 && value <= 250) edge_px = (int)value;
                     else if (strcmp(name, "litmin") == 0 && value >= 0 && value <= 255) litmin = (int)value;
@@ -1004,19 +1043,16 @@ int main(void)
             if (cam_ok) { xbee("Camera connected\r\n"); say(CLIP_CAM_OK); }
         }
         if (tof_ok) tof_read();
-        if (cam_ok) cam_read();
+        if (cam_ok) { cam_read(); if (cam_new) cam_new_vote = 1; }
         if (ir_ok && (ms - t_ir) >= 100u &&
             (log_on || (armed && (state == S_CHECK || state == S_BLOW || state == S_VERIFY)))) {
             t_ir = ms;
             ok = ir_read();
-            /* vote only on frames 1 s after the fan (smoke and hot air) */
-            if (ok && armed && state == S_BLOW)       /* count no-flame frames in a row */
-                ir_clear = ir_flame ? 0 : ir_clear + 1;
-            if (ok && armed && ((state == S_VERIFY && ms - t_state > 1000u) ||
-                                (state == S_CHECK && ms - t_state > 200u))) {
-                ir_n++;                             /* count frames for the vote */
-                ir_yes += ir_flame;
-            }
+            if (ok && judging) { ir_n++; ir_yes += ir_flame; }       /* flame vote: IR */
+        }
+        if (judging && cam_new_vote) {                              /* flame vote: camera */
+            cam_new_vote = 0;
+            cam_vn++; cam_vy += (ms - lit_near_t < 60u);    /* lit candle in front this frame */
         }
 
         /* ---------------- 4. Mission state machine ------------------ */
@@ -1027,7 +1063,7 @@ int main(void)
                 prev_state = state;
                 t_state = ms;
                 t_ok = 0;
-                ir_yes = 0; ir_n = 0; ir_clear = 0;
+                vote_reset(); judging = 0;
                 yaw_t = 0; dist_t = 0; dist_i = 0;
                 if (state == S_LOOK) { cam_new = 0; confirming = 0; passed = 0; }
                 if (state != S_LOOK) {              /* the search prints its own lines */
@@ -1177,12 +1213,24 @@ int main(void)
 
             case S_BLOW:          /* fan on until the IR sees no flame, while turning to
                                      stay centered on the candles that are still lit */
-                if (talking()) { stop(); t_state = ms; ir_clear = 0; break; }
+                if (talking()) { stop(); t_state = ms; t_win = ms; vote_reset(); break; }
                 fan_Write(1);
+                judging = (ms - t_state > BLOW_MIN_MS - WINDOW_MS);  /* last window before min */
                 /* part of the group went out (fewer lit candles for 0.5 s) but
                  * some are still lit: stop, go closer to the nearest lit one */
                 /* the candle we followed hasn't been seen lit for 1.5 s but
                  * another one is lit: fan off, go up to that one */
+                /* the lit candle we follow is clearly not at blowing distance
+                 * (we slid onto a neighbor) for 1 s: fan off, drive up to it */
+                if (cam_fresh() && absf(ytarget - (float)cam_bot) > 3 * Y_TOL_PX) {
+                    if (!t_far) t_far = ms;
+                    if (ms - t_far > 1000u) {
+                        fan_Write(0); stop();
+                        xbee("> next lit one is farther, driving up to it\r\n");
+                        say(CLIP_STILL_LIT); tries = 0; t_far = 0;
+                        state = S_ALIGN; break;
+                    }
+                } else t_far = 0;
                 if (cam_have && ms - cam_t > 1500u && cam_lit > 0) {
                     fan_Write(0); stop();
                     xbee("> this one is out, going to the next lit one\r\n");
@@ -1194,31 +1242,26 @@ int main(void)
                  * flame and box jitter doesn't make the robot twitch */
                 if (cam_fresh() && abs(cam_err) > ALIGN_TOL_PX) moveRobot(0, 0, clampf(w_cmd, -BLOW_YAW_MAX, BLOW_YAW_MAX));
                 else stop();
-                /* out = BOTH: the IR sees no flame for CLEAR_FRAMES in a row
-                 * (skipped if the IR isn't working) AND the camera hasn't seen a
-                 * lit candle in front of the fan for 0.6 s. Or the time limit. */
-                if ((ms - t_state > BLOW_MIN_MS &&
-                     (!ir_ok || ir_clear >= CLEAR_FRAMES) && ms - lit_near_t > 1500u)
-                    || ms - t_state > BLOW_MAX_MS) {
-                    fan_Write(0); stop(); tries++;
-                    sprintf(msg, "> fan off after %lu ms (%s)\r\n", (unsigned long)(ms - t_state),
-                            ms - t_state > BLOW_MAX_MS ? "time limit" : "IR and camera: no flame"); xbee(msg);
-                    say(CLIP_VERIFYING); state = S_VERIFY;
+                /* every WINDOW_MS after the minimum blow time: judge the last
+                 * window. Out -> fan off and verify. Or the time limit. */
+                if (ms - t_state > BLOW_MIN_MS && ms - t_win > WINDOW_MS) {
+                    t_win = ms;
+                    if (!flame_lit("blowing") || ms - t_state > BLOW_MAX_MS) {
+                        fan_Write(0); stop(); tries++;
+                        sprintf(msg, "> fan off after %lu ms\r\n", (unsigned long)(ms - t_state)); xbee(msg);
+                        say(CLIP_VERIFYING); state = S_VERIFY; break;
+                    }
+                    vote_reset();
                 }
                 break;
 
             case S_CHECK:                           /* up close: is it really lit? IR decides */
                 stop();
-                if (ms - t_state > IR_CHECK_MS) {
-                    /* lit if the IR sees a flame OR the camera sees a lit candle in front */
-                    /* lit if the IR saw a flame in 2+ frames OR the camera saw a lit
-                     * candle in front at any point during the check (lean "lit") */
-                    if (ir_yes >= 2 || lit_near_t >= t_state) {
-                        sprintf(msg, "> lit: IR %d of %d frames, camera %s\r\n", ir_yes, ir_n,
-                                lit_near_t >= t_state ? "yes" : "no"); xbee(msg);
+                judging = (ms - t_state > 200u);    /* let the robot settle first */
+                if (ms - t_state > 200u + WINDOW_MS) {
+                    if (flame_lit("up close")) {
                         tries = 0; say(CLIP_BLOWING); state = S_BLOW;
                     } else {
-                        xbee("> IR and camera: no flame up close\r\n");
                         say(CLIP_ALREADY_OUT); false_lit++; target_one = 0; state = S_BACKUP;
                     }
                 }
@@ -1226,16 +1269,15 @@ int main(void)
 
             case S_VERIFY:                          /* IR vote again */
                 stop();
-                if (ms - t_state > VERIFY_MS && !talking()) {
-                    /* out only if BOTH agree: IR vote says no flame (or no good IR
-                     * frames) AND the camera sees no lit candle in front */
-                    /* out only if BOTH clearly agree: IR flame in at most 1 of 5
-                     * frames AND the camera saw no lit candle since the smoke cleared */
-                    if ((ir_n == 0 || 5 * ir_yes <= ir_n) && lit_near_t < t_state + 1000u) {
+                /* wait HEAT_MS for the wick and glass to cool (they read hot for a
+                 * second or two after the flame is out), then judge one window */
+                judging = (ms - t_state > HEAT_MS);
+                if (ms - t_state > HEAT_MS + WINDOW_MS && !talking()) {
+                    if (!flame_lit("after blowing")) {
                         say_wait(CLIP_FLAME_OUT);
                         done++; false_lit = 0; target_one = 0;
                         say(CLIP_BACKING_UP); state = S_BACKUP;
-                    } else if (tries < BLOW_TRIES && cam_fresh() && ms - lit_near_t > 1500u) {
+                    } else if (tries < BLOW_TRIES && cam_fresh() && cam_vy == 0) {
                         /* still lit, but not in front of the fan: go to it */
                         xbee("> still lit off to the side, going to it\r\n");
                         say(CLIP_STILL_LIT); cam_have = 0; state = S_ALIGN;
