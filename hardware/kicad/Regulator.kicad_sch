@@ -1,0 +1,802 @@
+(kicad_sch(version 20250114)(generator "eeschema")(uuid "f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1")(paper "A4")(lib_symbols (symbol "Connector_Generic:Conn_01x02"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "J"
+			(at 0 2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x02"
+			(at 0 -5.08 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "Conn_01x02_1_1"
+			(rectangle
+				(start -1.27 1.27)
+				(end 1.27 -3.81)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -2.413)
+				(end 0 -2.667)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -2.54 0)
+				(length 3.81)
+				(name "Pin_2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no))(symbol "Device:R"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "R"
+			(at 2.032 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "R"
+			(at 0 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at -1.778 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "R res resistor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "R_*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "R_0_1"
+			(rectangle
+				(start -1.016 -2.54)
+				(end 1.016 2.54)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "R_1_1"
+			(pin passive line
+				(at 0 3.81 270)
+				(length 1.27)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 0 -3.81 90)
+				(length 1.27)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no))(symbol "Device:LED"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "D"
+			(at 0 2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "LED"
+			(at 0 -2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Light emitting diode"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Pins" "1=K 2=A"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "LED diode"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "LED* LED_SMD:* LED_THT:*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "LED_0_1"
+			(polyline
+				(pts
+					(xy -3.048 -0.762) (xy -4.572 -2.286) (xy -3.81 -2.286) (xy -4.572 -2.286) (xy -4.572 -1.524)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.778 -0.762) (xy -3.302 -2.286) (xy -2.54 -2.286) (xy -3.302 -2.286) (xy -3.302 -1.524)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.27 0) (xy 1.27 0)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.27 -1.27) (xy -1.27 1.27)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy 1.27 -1.27) (xy 1.27 1.27) (xy -1.27 0) (xy 1.27 -1.27)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "LED_1_1"
+			(pin passive line
+				(at -3.81 0 0)
+				(length 2.54)
+				(name "K"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 3.81 0 180)
+				(length 2.54)
+				(name "A"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no))(symbol "Regulator_Linear:LM7805_TO220"
+		(pin_names
+			(offset 0.254)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "U"
+			(at -3.81 3.175 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "LM7805_TO220"
+			(at 0 3.175 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Package_TO_SOT_THT:TO-220-3_Vertical"
+			(at 0 5.715 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+					(italic yes)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.onsemi.cn/PowerSolutions/document/MC7800-D.PDF"
+			(at 0 -1.27 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Positive 1A 35V Linear Regulator, Fixed Output 5V, TO-220"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "Voltage Regulator 1A Positive"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "TO?220*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "LM7805_TO220_0_1"
+			(rectangle
+				(start -5.08 1.905)
+				(end 5.08 -5.08)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+		)
+		(symbol "LM7805_TO220_1_1"
+			(pin power_in line
+				(at -7.62 0 0)
+				(length 2.54)
+				(name "VI"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin power_in line
+				(at 0 -7.62 90)
+				(length 2.54)
+				(name "GND"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin power_out line
+				(at 7.62 0 180)
+				(length 2.54)
+				(name "VO"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no))(symbol "Device:C"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0.254)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "C"
+			(at 0.635 2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "C"
+			(at 0.635 -2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" ""
+			(at 0.9652 -3.81 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Unpolarized capacitor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "cap capacitor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "C_*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "C_0_1"
+			(polyline
+				(pts
+					(xy -2.032 0.762) (xy 2.032 0.762)
+				)
+				(stroke
+					(width 0.508)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -2.032 -0.762) (xy 2.032 -0.762)
+				)
+				(stroke
+					(width 0.508)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "C_1_1"
+			(pin passive line
+				(at 0 3.81 270)
+				(length 2.794)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 0 -3.81 90)
+				(length 2.794)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)))(text "01    /    Regulator board     •     Group 305"(exclude_from_sim no)(at 21.590 25.400 0)(effects(font(size 2.8 2.8))(justify left bottom))(uuid "e975a5a7-acd8-40d3-b1cc-713815d8eb2b"))(text "One switched 9.6 V input and one common return. Capacitor values follow Milestone 1, Figure 3."(exclude_from_sim no)(at 21.590 33.020 0)(effects(font(size 1.6 1.6))(justify left bottom))(uuid "6bb219d8-e51e-4bfa-b6c7-a7075e50ae08"))(symbol(lib_id "Connector_Generic:Conn_01x02")(at 31.750 55.880 0)(mirror y)(unit 1)(in_bom yes)(on_board yes)(uuid "6a6aadf5-53d1-4b2f-8997-48d19db1bd2a")(property "Reference" "J1"(at 31.750 46.990 0)(effects(font(size 1.75 1.75))))(property "Value" "9.6 V input"(at 31.750 49.911 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "df648315-d6be-4694-8b34-487a3a079fb6"))(pin "2"(uuid "ff85d8c5-11f1-43c0-bea9-af11832f6eac"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "J1")(unit 1)))))(wire(pts(xy 36.830 55.880)(xy 76.200 55.880))(stroke(width 0)(type default))(uuid "8fdd7671-df22-46c0-9bdd-97fe3cb6ab06"))(label "VIN_9V6"(at 43.180 55.880 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "d6eab006-2aae-48f5-8215-7c30dccc6225"))(wire(pts(xy 36.830 58.420)(xy 55.880 58.420))(stroke(width 0)(type default))(uuid "2142b795-d3bb-4811-b476-43d4e1a7f414"))(wire(pts(xy 55.880 58.420)(xy 55.880 83.820))(stroke(width 0)(type default))(uuid "21fcfa06-5f9f-49d8-a540-e41f78908e21"))(wire(pts(xy 55.880 83.820)(xy 55.880 138.430))(stroke(width 0)(type default))(uuid "5ff22879-ed53-44e7-bc0d-72bdcf428a2d"))(label "GND"(at 39.370 58.420 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "b867d38a-c77b-48cc-bdcb-49a69ee8c206"))(wire(pts(xy 76.200 55.880)(xy 76.200 110.490))(stroke(width 0)(type default))(uuid "47dfe2b9-55e0-4bab-8f2c-4507210d9e42"))(junction(at 76.200 55.880)(diameter 0)(color 0 0 0 0)(uuid "1d97599f-3111-4c66-8306-107da0c3aa7a"))(junction(at 55.880 83.820)(diameter 0)(color 0 0 0 0)(uuid "824eae0f-f8df-4285-97a9-71ec043e351f"))(symbol(lib_id "Device:R")(at 96.520 63.500 0)(unit 1)(in_bom yes)(on_board yes)(uuid "a657a42b-aea2-4b00-bac4-abdd94087f65")(property "Reference" "R1"(at 107.950 62.230 0)(effects(font(size 1.75 1.75))))(property "Value" "1k"(at 107.950 65.151 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "72fdd8f5-2644-4167-adae-14c1aabbda8d"))(pin "2"(uuid "b5b516af-d62f-4029-936b-7dee91605ee1"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "R1")(unit 1)))))(symbol(lib_id "Device:LED")(at 96.520 76.200 90)(unit 1)(in_bom yes)(on_board yes)(uuid "28145c6b-8f94-46be-af22-81ef01ad465b")(property "Reference" "D1"(at 107.950 74.930 90)(effects(font(size 1.75 1.75))))(property "Value" "Power"(at 107.950 77.851 90)(effects(font(size 1.75 1.75))))(pin "1"(uuid "97e865e8-437c-4692-bee7-d7152ed28952"))(pin "2"(uuid "668d5894-6462-4e5f-a8a0-ce8e99a75850"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "D1")(unit 1)))))(wire(pts(xy 96.520 55.880)(xy 96.520 59.690))(stroke(width 0)(type default))(uuid "5f68b62c-8a55-4bf3-af29-ea1ecba67747"))(wire(pts(xy 96.520 67.310)(xy 96.520 72.390))(stroke(width 0)(type default))(uuid "7248223b-2159-4c4e-adb2-19c667834ffc"))(wire(pts(xy 96.520 80.010)(xy 96.520 83.820))(stroke(width 0)(type default))(uuid "f751571f-647c-4bb2-b48c-84fac03dee44"))(junction(at 96.520 55.880)(diameter 0)(color 0 0 0 0)(uuid "fd243e35-a7f0-48cf-b520-7fb718c0a400"))(junction(at 96.520 83.820)(diameter 0)(color 0 0 0 0)(uuid "84ab60c6-3542-4f8a-870b-0eb668327e54"))(symbol(lib_id "Regulator_Linear:LM7805_TO220")(at 149.860 55.880 0)(unit 1)(in_bom yes)(on_board yes)(uuid "6b57fc7d-c5c0-4bda-aa17-5a1ab5b6f4fa")(property "Reference" "U1"(at 149.860 48.260 0)(effects(font(size 1.75 1.75))))(property "Value" "LM7805"(at 149.860 51.181 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "1fe9653e-8f96-42ee-8c64-7a5367597145"))(pin "2"(uuid "8c9d43e9-da25-4f1e-b51e-a1e63e2b9ef6"))(pin "3"(uuid "e7d89bf8-9a5e-4ab9-9b84-1dcd1c722206"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "U1")(unit 1)))))(wire(pts(xy 76.200 55.880)(xy 96.520 55.880))(stroke(width 0)(type default))(uuid "6e87c9f7-7e9d-4e01-8a2a-01ca9b5c71f5"))(wire(pts(xy 96.520 55.880)(xy 121.920 55.880))(stroke(width 0)(type default))(uuid "039d98b8-25ec-455b-b119-7e68426564a0"))(wire(pts(xy 121.920 55.880)(xy 142.240 55.880))(stroke(width 0)(type default))(uuid "940d7251-dc77-4ba9-86ab-72e97f8a3d64"))(wire(pts(xy 157.480 55.880)(xy 176.530 55.880))(stroke(width 0)(type default))(uuid "564c6742-5695-4f2c-a1f4-abd3c3acd08c"))(wire(pts(xy 176.530 55.880)(xy 208.280 55.880))(stroke(width 0)(type default))(uuid "eff171c4-9008-49dc-bbc3-a91a34f118b4"))(label "+5V_CAM"(at 184.150 55.880 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "81206770-cf70-4892-b1ba-3524ff0d05cc"))(wire(pts(xy 149.860 63.500)(xy 149.860 83.820))(stroke(width 0)(type default))(uuid "9b4215c8-0c80-4264-be4e-7a97ff03db4d"))(wire(pts(xy 55.880 83.820)(xy 96.520 83.820))(stroke(width 0)(type default))(uuid "3e4bbdc2-459d-44bf-91df-e4a5e8ed5e92"))(wire(pts(xy 96.520 83.820)(xy 121.920 83.820))(stroke(width 0)(type default))(uuid "1fd24f39-f1c6-4e99-a150-f6bc6ac1d71b"))(wire(pts(xy 121.920 83.820)(xy 149.860 83.820))(stroke(width 0)(type default))(uuid "be00be44-0f6b-4db7-82ca-49c2ac4b5a97"))(wire(pts(xy 149.860 83.820)(xy 176.530 83.820))(stroke(width 0)(type default))(uuid "669f6c97-981b-4a35-ad10-b59ee44442ec"))(wire(pts(xy 176.530 83.820)(xy 198.120 83.820))(stroke(width 0)(type default))(uuid "6aaad43a-5169-4357-8903-b62d2481170c"))(junction(at 121.920 83.820)(diameter 0)(color 0 0 0 0)(uuid "1044c197-5eb6-483b-b55c-8667a8abb6ef"))(junction(at 149.860 83.820)(diameter 0)(color 0 0 0 0)(uuid "a150351f-97ae-4779-9e94-70b0d006401f"))(junction(at 176.530 83.820)(diameter 0)(color 0 0 0 0)(uuid "bc1d87dc-d9ab-474b-b01d-c6b117fcb1ba"))(junction(at 121.920 55.880)(diameter 0)(color 0 0 0 0)(uuid "1ca7ecea-7332-455c-9510-f6f21cf963ab"))(symbol(lib_id "Device:C")(at 121.920 69.850 0)(unit 1)(in_bom yes)(on_board yes)(uuid "66ce412d-5280-46e1-85ac-549f0ebb8473")(property "Reference" "C1"(at 133.350 68.580 0)(effects(font(size 1.75 1.75))))(property "Value" "0.33uF"(at 133.350 71.501 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "471547ae-7014-4714-bf23-94c189bc209f"))(pin "2"(uuid "fe4180ba-60ef-40a0-86f1-a8ba5dcaac8f"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "C1")(unit 1)))))(wire(pts(xy 121.920 55.880)(xy 121.920 66.040))(stroke(width 0)(type default))(uuid "ee93c99d-8736-47cc-8547-d25f4d663d4c"))(wire(pts(xy 121.920 73.660)(xy 121.920 83.820))(stroke(width 0)(type default))(uuid "56648c6e-aeb8-4e81-a834-cb587ce13a06"))(junction(at 176.530 55.880)(diameter 0)(color 0 0 0 0)(uuid "d6f007ca-f920-4d58-9003-b147d23cdab9"))(symbol(lib_id "Device:C")(at 176.530 69.850 0)(unit 1)(in_bom yes)(on_board yes)(uuid "b374a749-30be-4a54-b767-760aa65dca41")(property "Reference" "C2"(at 187.960 68.580 0)(effects(font(size 1.75 1.75))))(property "Value" "0.1uF"(at 187.960 71.501 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "ccbe29b6-f64c-4a4b-981f-52e7bb256680"))(pin "2"(uuid "68546bc5-16f7-41d0-a008-2d1ee3abf042"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "C2")(unit 1)))))(wire(pts(xy 176.530 55.880)(xy 176.530 66.040))(stroke(width 0)(type default))(uuid "faf1bfeb-d964-4551-b122-8568f822fde2"))(wire(pts(xy 176.530 73.660)(xy 176.530 83.820))(stroke(width 0)(type default))(uuid "484de0a7-f934-4557-939f-ca9e3ae6983e"))(symbol(lib_id "Connector_Generic:Conn_01x02")(at 213.360 55.880 0)(unit 1)(in_bom yes)(on_board yes)(uuid "8b6abce7-8dd1-44ae-ad58-4d28e7670111")(property "Reference" "J2"(at 213.360 46.990 0)(effects(font(size 1.75 1.75))))(property "Value" "HUSKYLENS 2 only"(at 213.360 49.911 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "fe796615-2a38-4f39-8b2b-8265a4bee2cb"))(pin "2"(uuid "9d56e8b2-070d-4afe-b14d-d9b2ba7486bd"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "J2")(unit 1)))))(wire(pts(xy 208.280 58.420)(xy 198.120 58.420))(stroke(width 0)(type default))(uuid "dc99f9b8-446f-4565-9119-b7a8095c99bb"))(wire(pts(xy 198.120 58.420)(xy 198.120 83.820))(stroke(width 0)(type default))(uuid "b2efed65-c411-422b-8a45-80d02861edf6"))(symbol(lib_id "Regulator_Linear:LM7805_TO220")(at 149.860 110.490 0)(unit 1)(in_bom yes)(on_board yes)(uuid "da01923c-29b8-430e-bf9c-fec89c450050")(property "Reference" "U2"(at 149.860 102.870 0)(effects(font(size 1.75 1.75))))(property "Value" "LM7805"(at 149.860 105.791 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "14b85f63-f080-4697-ac86-c21ae2299cac"))(pin "2"(uuid "55710d32-9959-40c8-86df-9d5563785565"))(pin "3"(uuid "ed9d2f4d-533b-4e9a-b644-86e18948659a"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "U2")(unit 1)))))(wire(pts(xy 76.200 110.490)(xy 121.920 110.490))(stroke(width 0)(type default))(uuid "0544805e-f101-49fa-b7d0-d2892698172e"))(wire(pts(xy 121.920 110.490)(xy 142.240 110.490))(stroke(width 0)(type default))(uuid "03ce99e2-5f00-4453-971c-aaddb57578ea"))(wire(pts(xy 157.480 110.490)(xy 176.530 110.490))(stroke(width 0)(type default))(uuid "059d140e-7eb8-4cc8-a3bb-23842cf37b86"))(wire(pts(xy 176.530 110.490)(xy 208.280 110.490))(stroke(width 0)(type default))(uuid "02344019-23f7-49ba-8b92-63f5082fe2d8"))(label "+5V_AUX"(at 184.150 110.490 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "cfd66349-ec5c-4626-ae6a-b178189db310"))(wire(pts(xy 149.860 118.110)(xy 149.860 138.430))(stroke(width 0)(type default))(uuid "f213635e-c75d-49df-a476-0141ccd2589a"))(wire(pts(xy 55.880 138.430)(xy 121.920 138.430))(stroke(width 0)(type default))(uuid "2458c953-6f99-4061-bf12-2853e480e7e8"))(wire(pts(xy 121.920 138.430)(xy 149.860 138.430))(stroke(width 0)(type default))(uuid "cf786f73-b624-4d02-b609-b55c668ceb8d"))(wire(pts(xy 149.860 138.430)(xy 176.530 138.430))(stroke(width 0)(type default))(uuid "271c1f25-2199-4e2c-900c-9acb3373470e"))(wire(pts(xy 176.530 138.430)(xy 198.120 138.430))(stroke(width 0)(type default))(uuid "2329aaca-3e75-443e-b338-28a83bc7560c"))(junction(at 121.920 138.430)(diameter 0)(color 0 0 0 0)(uuid "9398afb8-17b0-45f1-a4d1-d1e4a381093c"))(junction(at 149.860 138.430)(diameter 0)(color 0 0 0 0)(uuid "e0cca330-c8cb-4e87-945f-e3ddc94b129f"))(junction(at 176.530 138.430)(diameter 0)(color 0 0 0 0)(uuid "b257bc4d-22e1-4795-a7c9-d3c94852f6b6"))(junction(at 121.920 110.490)(diameter 0)(color 0 0 0 0)(uuid "66943dc0-02e0-442c-8523-651d75d91c78"))(symbol(lib_id "Device:C")(at 121.920 124.460 0)(unit 1)(in_bom yes)(on_board yes)(uuid "0a467d43-e942-412d-a1a3-16e68377ff3a")(property "Reference" "C3"(at 133.350 123.190 0)(effects(font(size 1.75 1.75))))(property "Value" "0.33uF"(at 133.350 126.111 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "41c94814-c121-4830-8b07-e6ae140abae5"))(pin "2"(uuid "f47fcaf3-9ff0-4e93-a403-2d57a954fc75"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "C3")(unit 1)))))(wire(pts(xy 121.920 110.490)(xy 121.920 120.650))(stroke(width 0)(type default))(uuid "3916e2a0-65b3-4e22-97b5-5a56c7d94c5e"))(wire(pts(xy 121.920 128.270)(xy 121.920 138.430))(stroke(width 0)(type default))(uuid "e6325748-c978-4507-9d7c-2e4d5310721a"))(junction(at 176.530 110.490)(diameter 0)(color 0 0 0 0)(uuid "3c6c6dd4-8ed6-41de-a566-f1eee7e33c12"))(symbol(lib_id "Device:C")(at 176.530 124.460 0)(unit 1)(in_bom yes)(on_board yes)(uuid "57b52180-0af4-4515-843a-364f041608b9")(property "Reference" "C4"(at 187.960 123.190 0)(effects(font(size 1.75 1.75))))(property "Value" "0.1uF"(at 187.960 126.111 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "fb1047da-1347-4d00-944b-7c0d7a727078"))(pin "2"(uuid "44d180df-94a6-4955-a2eb-0fc1e11eb0b0"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "C4")(unit 1)))))(wire(pts(xy 176.530 110.490)(xy 176.530 120.650))(stroke(width 0)(type default))(uuid "94f0d718-80af-4cc8-94a0-2510d36154bc"))(wire(pts(xy 176.530 128.270)(xy 176.530 138.430))(stroke(width 0)(type default))(uuid "50b65f77-1915-48be-a604-2255aabbf37a"))(symbol(lib_id "Connector_Generic:Conn_01x02")(at 213.360 110.490 0)(unit 1)(in_bom yes)(on_board yes)(uuid "965f5049-2e32-4211-ade8-f09cc425508b")(property "Reference" "J3"(at 213.360 101.600 0)(effects(font(size 1.75 1.75))))(property "Value" "IR + fan driver"(at 213.360 104.521 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "54aaab8a-6f9c-4fcf-b470-4e504916f4c6"))(pin "2"(uuid "3f924157-c8d8-4095-b6bf-e520a66d66a4"))(instances(project "Regulator"(path "/f9e0cd5c-fee9-4b7d-a43a-da2c7058e2a1"(reference "J3")(unit 1)))))(wire(pts(xy 208.280 113.030)(xy 198.120 113.030))(stroke(width 0)(type default))(uuid "a12fc71b-3781-47f4-8950-2229ab7b4e21"))(wire(pts(xy 198.120 113.030)(xy 198.120 138.430))(stroke(width 0)(type default))(uuid "f8963d76-b50d-4113-b289-4a3575432836"))(text "D1 supply shown provisionally. Confirm the indicator feed on the assembled board."(exclude_from_sim no)(at 21.590 165.100 0)(effects(font(size 1.6 1.6))(justify left bottom))(uuid "d37375b3-7110-4fdf-b9df-681cb7fced38"))(sheet_instances(path "/"(page "1"))))

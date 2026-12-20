@@ -1,0 +1,371 @@
+(kicad_sch(version 20250114)(generator "eeschema")(uuid "d0dc809c-890c-489b-abda-e49be21ccbba")(paper "A4")(lib_symbols (symbol "Connector_Generic:Conn_01x02"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "J"
+			(at 0 2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x02"
+			(at 0 -5.08 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "Conn_01x02_1_1"
+			(rectangle
+				(start -1.27 1.27)
+				(end 1.27 -3.81)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -2.413)
+				(end 0 -2.667)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -2.54 0)
+				(length 3.81)
+				(name "Pin_2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no))(symbol "Connector_Generic:Conn_01x04"
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "J"
+			(at 0 5.08 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "Conn_01x04"
+			(at 0 -7.62 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x04, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "connector"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "Connector*:*_1x??_*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "Conn_01x04_1_1"
+			(rectangle
+				(start -1.27 3.81)
+				(end 1.27 -6.35)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+			(rectangle
+				(start -1.27 2.667)
+				(end 0 2.413)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 0.127)
+				(end 0 -0.127)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -2.413)
+				(end 0 -2.667)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(rectangle
+				(start -1.27 -4.953)
+				(end 0 -5.207)
+				(stroke
+					(width 0.1524)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(pin passive line
+				(at -5.08 2.54 0)
+				(length 3.81)
+				(name "Pin_1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 0 0)
+				(length 3.81)
+				(name "Pin_2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -2.54 0)
+				(length 3.81)
+				(name "Pin_3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "3"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at -5.08 -5.08 0)
+				(length 3.81)
+				(name "Pin_4"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "4"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)))(text "02    /    Sensor wiring     •     Group 305"(exclude_from_sim no)(at 20.320 24.130 0)(effects(font(size 2.8 2.8))(justify left bottom))(uuid "59e7ea05-fb5d-4279-a50f-f88efc38a720"))(text "Functional connector order. Follow signal names on each module. Shared GND, separate data and clock lines."(exclude_from_sim no)(at 20.320 31.750 0)(effects(font(size 1.6 1.6))(justify left bottom))(uuid "7da63d35-774a-4406-affc-5a33a5d564e0"))(text "I2C     /     Thermal array"(exclude_from_sim no)(at 21.590 44.450 0)(effects(font(size 2 2))(justify left bottom))(uuid "6403189e-3204-4940-b81b-338f9166c797"))(symbol(lib_id "Connector_Generic:Conn_01x02")(at 66.040 58.420 0)(mirror y)(unit 1)(in_bom yes)(on_board yes)(uuid "b04e9dcd-262e-4f8f-ac8c-d84e9f4e5e2f")(property "Reference" "J1"(at 66.040 48.260 0)(effects(font(size 1.75 1.75))))(property "Value" "PSoC   P1[6], P1[7]"(at 66.040 51.181 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "cca0d087-862d-48bd-8479-a095816df243"))(pin "2"(uuid "c95da4f9-b9d6-407f-82a5-5567f9a70758"))(instances(project "SensorBuses"(path "/d0dc809c-890c-489b-abda-e49be21ccbba"(reference "J1")(unit 1)))))(symbol(lib_id "Connector_Generic:Conn_01x04")(at 137.160 60.960 0)(unit 1)(in_bom yes)(on_board yes)(uuid "23c6d36a-d7dc-427b-8613-63f1f9633376")(property "Reference" "J3"(at 137.160 50.800 0)(effects(font(size 1.75 1.75))))(property "Value" "AMG8833    0x69"(at 137.160 53.721 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "73bbd984-05f7-4521-81cf-d814f76025ef"))(pin "2"(uuid "26ab7a1d-1954-4a16-85dd-cc08c9f14f29"))(pin "3"(uuid "cc85d442-63a3-47dd-be45-146227e132f1"))(pin "4"(uuid "82d56ef8-7518-47a9-a44f-54c3c06ddb2a"))(instances(project "SensorBuses"(path "/d0dc809c-890c-489b-abda-e49be21ccbba"(reference "J3")(unit 1)))))(wire(pts(xy 109.220 58.420)(xy 132.080 58.420))(stroke(width 0)(type default))(uuid "f8a98260-ffe6-472c-850c-7b7d0525cf5f"))(label "SDA_IR"(at 109.220 58.420 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "589d73e5-4aae-43b9-a60f-f52c81e67472"))(wire(pts(xy 109.220 60.960)(xy 132.080 60.960))(stroke(width 0)(type default))(uuid "f0d4e189-7a12-480c-8998-917a01142b06"))(label "SCL_IR"(at 109.220 60.960 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "0ee545ee-f8a6-4277-bcbc-8908998de424"))(wire(pts(xy 109.220 63.500)(xy 132.080 63.500))(stroke(width 0)(type default))(uuid "e81b04da-9b94-4754-b8c9-1171b88bcf2f"))(label "GND"(at 109.220 63.500 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "21465680-e61d-4635-a722-7ec7e0533130"))(wire(pts(xy 109.220 66.040)(xy 132.080 66.040))(stroke(width 0)(type default))(uuid "9cb0cde1-c1f1-4cb3-aad8-68fcb207e0f2"))(label "+5V_AUX"(at 109.220 66.040 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "ebd256b0-29f4-467f-b7e5-9c92da5fc76f"))(wire(pts(xy 71.120 58.420)(xy 109.220 58.420))(stroke(width 0)(type default))(uuid "5eac836a-a30a-4d53-b8e6-616c08bf9d06"))(wire(pts(xy 71.120 60.960)(xy 109.220 60.960))(stroke(width 0)(type default))(uuid "bbf7a067-fd48-40d8-8215-4fe5e24beaf3"))(text "I2C_CAM     /     Dedicated camera interface"(exclude_from_sim no)(at 21.590 91.440 0)(effects(font(size 2 2))(justify left bottom))(uuid "0382e423-d4bd-4f54-bb69-db9ac0e66e83"))(symbol(lib_id "Connector_Generic:Conn_01x02")(at 66.040 105.410 0)(mirror y)(unit 1)(in_bom yes)(on_board yes)(uuid "1c08f87b-e484-4c54-a798-581002765d73")(property "Reference" "J2"(at 66.040 95.250 0)(effects(font(size 1.75 1.75))))(property "Value" "PSoC   P4[3], P4[5]"(at 66.040 98.171 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "f4d52107-06d2-40ff-84a6-ef29b5fe5f9d"))(pin "2"(uuid "6673e990-2b03-49d4-ab53-abe40ebaeb38"))(instances(project "SensorBuses"(path "/d0dc809c-890c-489b-abda-e49be21ccbba"(reference "J2")(unit 1)))))(symbol(lib_id "Connector_Generic:Conn_01x04")(at 137.160 107.950 0)(unit 1)(in_bom yes)(on_board yes)(uuid "282b9ba8-37ae-4d85-a6aa-8d14639326b8")(property "Reference" "J5"(at 137.160 97.790 0)(effects(font(size 1.75 1.75))))(property "Value" "HUSKYLENS 2    0x50"(at 137.160 100.711 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "cbe2b191-6dbc-43b4-8abf-a7e48ed34034"))(pin "2"(uuid "0562f63c-5dc9-4000-bcc1-fde35f2e893e"))(pin "3"(uuid "80d36c7b-b931-4816-bd46-3779afb2d1c3"))(pin "4"(uuid "bb6b0683-747c-4758-86b1-c9b591f5912e"))(instances(project "SensorBuses"(path "/d0dc809c-890c-489b-abda-e49be21ccbba"(reference "J5")(unit 1)))))(wire(pts(xy 109.220 105.410)(xy 132.080 105.410))(stroke(width 0)(type default))(uuid "6d55b836-82c0-4ed7-aed7-2798d90cd2a7"))(label "SDA_CAM"(at 109.220 105.410 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "6c78bd53-16aa-40cd-a996-7e3e166d2d45"))(wire(pts(xy 109.220 107.950)(xy 132.080 107.950))(stroke(width 0)(type default))(uuid "4b81ca49-267c-42a2-809a-cccaf256a7a9"))(label "SCL_CAM"(at 109.220 107.950 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "55043338-e453-4de6-a940-a749f255f7be"))(wire(pts(xy 109.220 110.490)(xy 132.080 110.490))(stroke(width 0)(type default))(uuid "01d5ae5b-f2e5-4d42-a13a-4753d2dd3d7f"))(label "GND"(at 109.220 110.490 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "8597ae82-943a-42f1-892c-cff5df28d6d5"))(wire(pts(xy 109.220 113.030)(xy 132.080 113.030))(stroke(width 0)(type default))(uuid "1d07da69-8ae9-4c9a-ae19-36eeeb46dda3"))(label "+5V_CAM"(at 109.220 113.030 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "c112270c-5cdb-405a-844d-747c0137d22a"))(wire(pts(xy 71.120 105.410)(xy 109.220 105.410))(stroke(width 0)(type default))(uuid "e4dabb64-b842-4d8d-93da-6c99072f9d2e"))(wire(pts(xy 71.120 107.950)(xy 109.220 107.950))(stroke(width 0)(type default))(uuid "4b4ffae4-431f-414a-b7b1-cce497cd7396"))(symbol(lib_id "Connector_Generic:Conn_01x02")(at 203.200 60.960 0)(unit 1)(in_bom yes)(on_board yes)(uuid "e5194acc-b8da-4e2f-a93a-1fbe7091bf71")(property "Reference" "J7"(at 203.200 50.800 0)(effects(font(size 1.75 1.75))))(property "Value" "From regulator J3"(at 203.200 53.721 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "7a235d15-a235-4bee-a723-720e5b8f3929"))(pin "2"(uuid "eb24bda3-14f0-4978-ba9c-6db537d7fe6d"))(instances(project "SensorBuses"(path "/d0dc809c-890c-489b-abda-e49be21ccbba"(reference "J7")(unit 1)))))(wire(pts(xy 175.260 60.960)(xy 198.120 60.960))(stroke(width 0)(type default))(uuid "53a1d856-a879-4db9-a540-aac80b046839"))(label "+5V_AUX"(at 175.260 60.960 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "5686b11e-1a0b-4a81-8a80-7e6de1382ac3"))(wire(pts(xy 175.260 63.500)(xy 198.120 63.500))(stroke(width 0)(type default))(uuid "6a5c3e3d-e9a4-4510-9d68-e8f5534ef963"))(label "GND"(at 175.260 63.500 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "646bfdec-032e-402f-aa16-56c93c99efad"))(symbol(lib_id "Connector_Generic:Conn_01x02")(at 203.200 107.950 0)(unit 1)(in_bom yes)(on_board yes)(uuid "701a49fb-bf0c-4263-ae97-49249080a67a")(property "Reference" "J6"(at 203.200 97.790 0)(effects(font(size 1.75 1.75))))(property "Value" "From regulator J2"(at 203.200 100.711 0)(effects(font(size 1.75 1.75))))(pin "1"(uuid "3e937450-578e-498e-9cc1-c089dc653f5b"))(pin "2"(uuid "f587b148-cacf-4039-9b58-671d5ed01d65"))(instances(project "SensorBuses"(path "/d0dc809c-890c-489b-abda-e49be21ccbba"(reference "J6")(unit 1)))))(wire(pts(xy 175.260 107.950)(xy 198.120 107.950))(stroke(width 0)(type default))(uuid "248572e6-ea69-4bab-aedc-6247b27664f4"))(label "+5V_CAM"(at 175.260 107.950 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "bcccf2ab-9cff-4b3f-b6a3-705a8bccd79e"))(wire(pts(xy 175.260 110.490)(xy 198.120 110.490))(stroke(width 0)(type default))(uuid "703c704a-44b8-4294-9af3-1d65a09cccd2"))(label "GND"(at 175.260 110.490 0)(effects(font(size 1.65 1.65))(justify left bottom))(uuid "910439be-8d5b-4552-aa83-8cd479b91abe"))(text "J3 on the regulator board also powers the fan driver. Both rails share ground."(exclude_from_sim no)(at 21.590 133.350 0)(effects(font(size 1.6 1.6))(justify left bottom))(uuid "d18e41d3-0eeb-4823-8e3c-076a960c9cc0"))(sheet_instances(path "/"(page "1"))))
