@@ -228,9 +228,6 @@
   </block>
   <block name="fan" BASE="0x0" SIZE="0x0" desc="" visible="true" hidden="false" />
   <block name="Tx_2" BASE="0x0" SIZE="0x0" desc="" visible="true" hidden="false" />
-  <block name="LCD" BASE="0x0" SIZE="0x0" desc="" visible="true" hidden="false">
-    <block name="LCDPort" BASE="0x0" SIZE="0x0" desc="" visible="true" hidden="false" />
-  </block>
   <block name="Button" BASE="0x0" SIZE="0x0" desc="" visible="true" hidden="false" />
   <block name="M1_PWM" BASE="0x0" SIZE="0x0" desc="" visible="true" hidden="false" />
   <block name="Clock_3" BASE="0x0" SIZE="0x0" desc="" visible="true" hidden="false" />

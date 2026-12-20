@@ -260,7 +260,6 @@
       <Data key="64bd94aa-dcfd-4982-9397-897345bd228c" value="Tx_2" />
       <Data key="66b431e8-bbc3-471f-90a6-3d24cf2a98df" value="sda" />
       <Data key="278f07a5-dcb6-4f53-87c7-f208255a25c4" value="M1_INA" />
-      <Data key="6398a592-d967-4748-897b-b12d8b7a8a23/ed092b9b-d398-4703-be89-cebf998501f6" value="LCD_LCDPort" />
       <Data key="7461c1d4-ca25-4ebe-bd38-107e013be9ec" value="scl" />
       <Data key="1425177d-0d0e-4468-8bcc-e638e5509a9b" value="Rx_1" />
       <Data key="98704088-aabe-4b6c-aad5-16b4a5134849" value="M2_PWM" />
@@ -3400,29 +3399,6 @@
     <Group key="278f07a5-dcb6-4f53-87c7-f208255a25c4">
       <Group key="0">
         <Data key="Port Format" value="5,7" />
-      </Group>
-    </Group>
-    <Group key="6398a592-d967-4748-897b-b12d8b7a8a23/ed092b9b-d398-4703-be89-cebf998501f6">
-      <Group key="0">
-        <Data key="Port Format" value="2,0" />
-      </Group>
-      <Group key="1">
-        <Data key="Port Format" value="2,1" />
-      </Group>
-      <Group key="2">
-        <Data key="Port Format" value="2,2" />
-      </Group>
-      <Group key="3">
-        <Data key="Port Format" value="2,3" />
-      </Group>
-      <Group key="4">
-        <Data key="Port Format" value="2,4" />
-      </Group>
-      <Group key="5">
-        <Data key="Port Format" value="2,5" />
-      </Group>
-      <Group key="6">
-        <Data key="Port Format" value="2,6" />
       </Group>
     </Group>
     <Group key="7461c1d4-ca25-4ebe-bd38-107e013be9ec">
