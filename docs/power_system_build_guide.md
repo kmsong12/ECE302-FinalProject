@@ -1,8 +1,8 @@
-> Exported from the live doc: https://claude.ai/artifact/3EtvZgKj93CDhxwEDJuD7V (the diagrams are only in the live doc).
-
 # Candle Robot Power System Build Guide
 
-Dec 11, 2026 · @Sean
+Sean Kim and Joshua Song, ECE 302 Group 305, December 11, 2026
+
+This guide records the planned power wiring and the bench tests used to bring it up. Several details changed during the build: the regulator board was built with two LM7805 regulators and one power LED, the OLED was never installed, and the camera communicates over its own I²C bus rather than a UART. The as-built circuits are in `hardware/kicad/` and in Figures 2, 3a, 7, A1 and A2 of the final report.
 
 ## How the power system works
 
@@ -10,13 +10,10 @@ The robot keeps the car's two-battery setup from Section 3.2 of the course notes
 
 There are two reasons for the split. First, the motors draw amperes and spike when they start, and a spike on the sensor supply resets the camera or corrupts I2C reads. Second, an LM7805 needs about 2 V of headroom to hold 5 V. A 7.2 V pack sags below 7 V when three motors start together, so a 5 V rail fed from it would brown out. The 9.6 V pack stays well above that.
 
-Each pack has its own switch. The big SPST switch is the motor master switch: it connects the 7.2 V pack to the motor bus. The small DPDT switch is the electronics switch. One pole sends 9.6 V to the PSoC and the other sends 9.6 V to the regulator board. With the switch off, the two are isolated from each other, so the laptop's USB only powers the PSoC while you program it.
+Each pack has its own switch. The big SPST switch is the motor master switch: it connects the 7.2 V pack to the motor bus. The small DPDT switch is the electronics switch. One pole sends 9.6 V to the PSoC and the other sends 9.6 V to the regulator board. With the switch off, the two are isolated from each other, so the laptop's USB only powers the PSoC while it is being programmed.
 
 The common ground is a metal shunt between circuits 4 and 3 on the terminal block. Every ground in the robot ends at that one spot. Motor grounds return to circuit 3 and electronics grounds return to circuit 4, so motor current never flows through a sensor's ground wire. The PSoC still sees the same 0 V as the motor drivers, which it needs so its INA, INB, and PWM signals mean the right thing.
 
-*Diagram: Two packs, two switches, one common ground (Power tree · two packs, one common ground)*
-
-The motor side (left) and electronics side (right) only meet at the ground shunt. The regulator board is the new part to build.
 
 ## Main terminal block
 
@@ -84,13 +81,13 @@ With the bench supply at 7.2 V and a 3 A limit, the motor LED lights only when t
 
 The regulator board turns the switched 9.6 V into two 5 V rails, and it also doubles as the sensor hub: it carries the 5 V, GND, SDA, and SCL header rows that every sensor plugs into. That means the sensors don't need boards of their own. The PSoC is not powered from this board. It keeps its own 9.6 V feed from DPDT terminal D through the 9 V snap, because the dev board has its own regulator.
 
-The PSoC project runs all I/O at 5 V (VDDIO0 to VDDIO3 = 5.0 V in the Bundle01 design-wide resources). Every part here is fine at 5 V: the Adafruit AMG8833 and VL53L1X boards have their own regulators and level shifting, and the HUSKYLENS and OLED take 3.3 to 5 V. No 3.3 V regulator is needed.
+The PSoC project runs all I/O at 5 V (VDDIO0 to VDDIO3 = 5.0 V in the Bundle01 design-wide resources). Every part here is fine at 5 V: the Adafruit AMG8833 boards have their own regulators and level shifting, and the HUSKYLENS and OLED take 3.3 to 5 V. No 3.3 V regulator is needed.
 
 ### Rails and loads
 
 | Rail | Regulator | Loads | Current (approx.) | Regulator heat |
 | --- | --- | --- | --- | --- |
-| 5 V-A (quiet) | LM7805 U1 | HUSKYLENS, AMG8833, VL53L1X, OLED | about 280 mA (camera about 230 mA) | (9.6 − 5) × 0.28 ≈ 1.3 W, heat sink needed |
+| 5 V-A (quiet) | LM7805 U1 | HUSKYLENS, AMG8833, OLED | about 280 mA (camera about 230 mA) | (9.6 − 5) × 0.28 ≈ 1.3 W, heat sink needed |
 | 5 V-B (fan) | LM7805 U2 | Fan through the Adafruit 5648 MOSFET board | 200 mA | (9.6 − 5) × 0.2 ≈ 0.9 W, heat sink recommended |
 
 The fan gets its own regulator so its switching doesn't dip the camera's supply.
@@ -119,9 +116,6 @@ The fan gets its own regulator so its switching doesn't dip the camera's supply.
 6. D1 with 470 Ω from 5 V-A to ground, D2 with 470 Ω from 5 V-B to ground, D3 with 1.5 kΩ from J1 + to ground.
 7. The SDA and SCL rows are just bused pins. Each row is one net with nothing else on it. The sensors' boards already have pull-ups.
 
-*Diagram: Two LM7805s turn switched 9.6 V into two 5 V rails (Regulator board schematic)*
-
-Schematic. U1 makes the quiet 5 V-A rail for the sensor hub and U2 makes 5 V-B for the fan. The bottom plate of the C5 and C6 is curved to mark the electrolytic's negative side, which goes to ground.
 
 ### Layout
 
@@ -129,9 +123,6 @@ The board is the breadboard-style perf board with two full-length rails down the
 
 The upper rail is GND and the lower rail is VIN (9.6 V). The regulators sit in the outer row T1 with their heat sinks hanging off the board edge, each in a 7-strip zone (U1 over strips 1 to 7, U2 over 9 to 15). Every capacitor and LED bridges from a strip straight into the GND rail. The sensor hub uses strips 19 to 27 on the other side, and the GND hub is a header pushed into the GND rail itself.
 
-*Diagram: Regulator board on the breadboard-style perf board, top view (Regulator board perf layout · 24 × 14 holes)*
-
-Top view. Shaded strips show which net each strip carries. Solid black lines are bare jumpers (a leftover resistor lead works). Dashed lines are insulated wires on the top side, used where a connection has to cross a rail.
 
 Table 4. Placement, by strip and row.
 
@@ -150,7 +141,7 @@ Table 4. Placement, by strip and row.
 | J3 | + 15-T3, − GND rail 15 | 2-pin male header (0.1 in) for the fan MOSFET board cable |
 | J1 | − 1-B3, + 3-B3 | 2-position screw terminal (5.08 mm), 9.6 V in |
 | R3, D3 | R3 2-B2 to 3-B2; D3 anode 2-B1, cathode 1-B1 | 9.6 V LED |
-| 5 V-A hub | pins 19-B3, 20-B3, 21-B2, 21-B3 | For the camera, ToF, AMG8833, OLED |
+| 5 V-A hub | pins 19-B3, 20-B3, 21-B2, 21-B3 | For the camera, AMG8833, OLED |
 | GND hub | 6-pin header in GND rail 20 to 25 | Sensors and PSoC ground |
 | SDA hub | pins 23-B2, 23-B3, 24-B2, 24-B3 | Three sensors plus the PSoC |
 | SCL hub | pins 26-B2, 26-B3, 27-B2, 27-B3 | Three sensors plus the PSoC |
@@ -185,7 +176,7 @@ Each sensor plugs in with four female jumper wires: VIN to 5 V-A, GND to GND, SD
 1. **No power:** no continuity from J1 + to ground, or from either 5 V rail to ground (an electrolytic may beep briefly while it charges, then stop).
 2. **Bench supply into J1 at 9.6 V, 0.5 A limit, nothing plugged into J2 or J3:** D3, D1, and D2 light. Both rails read 4.9 to 5.1 V.
 3. **Load test:** plug in the HUSKYLENS and switch the fan on. Both rails stay above 4.8 V and the regulators get warm, not too hot to touch for a second.
-4. **Scope check:** probe 5 V-A while the fan switches on and off. A clean rail with only a small blip is the goal (Project Guide Test 4A).
+4. **Scope check:** probe 5 V-A while the fan switches on and off. A clean rail with only a small blip is the goal.
 
 ## Signal map
 
@@ -201,26 +192,24 @@ Table 6. Power wiring.
 | Main block circuit 4 (GND) | PSoC kit power input − | 22 AWG |
 | Main block circuits 1 and 3 | Motor bus + and GND | 16 AWG twisted pair |
 | Motor bus + and GND | Each motor driver VIN and GND | 16 AWG, three short pairs |
-| Regulator board 5 V-A hub | HUSKYLENS +, AMG8833 VIN, VL53L1X VIN | Female jumpers |
+| Regulator board 5 V-A hub | HUSKYLENS +, AMG8833 VIN | Female jumpers |
 | Regulator board GND hub | HUSKYLENS −, both sensor GNDs, one PSoC GND pin | Female jumpers |
 | Regulator board J3 (5 V-B) | Fan MOSFET board V+ and GND | 2-pin jumper cable |
 | Fan MOSFET board output | Fan red and black | Fan's own leads |
 
-Table 7. Signal wiring.
+Table 7. Signal wiring (final pin assignments).
 
 | Signal | From | To | PSoC pin |
 | --- | --- | --- | --- |
-| Motor 1 PWM, INA, INB | PSoC | Motor driver 1 | P4\[4\], P4\[2\], P4\[6\] (from Bundle01) |
+| Motor 1 PWM, INA, INB | PSoC | Motor driver 1 | P5\[5\], P5\[7\], P5\[3\] |
 | Motor 2 PWM, INA, INB | PSoC | Motor driver 2 | P5\[4\], P5\[6\], P5\[2\] |
-| Motor 3 PWM, INA, INB | PSoC | Motor driver 3 | P5\[5\], P5\[7\], P5\[3\] |
-| XBee TX, RX | PSoC | XBee shield | P6\[0\], P6\[6\] (existing UART) |
-| I2C SCL, SDA | PSoC | Hub SCL and SDA rows, then AMG8833 and VL53L1X | Two free pins \[choose\]. P12\[0\] SCL and P12\[1\] SDA if the kit breaks them out, since those support the fixed-function I2C block |
-| HUSKYLENS UART | HUSKYLENS TX to PSoC RX, PSoC TX to HUSKYLENS RX | Direct jumpers | Two free pins for a second UART (UART\_Vision) \[choose\] |
-| FanEnable | PSoC | Fan MOSFET board signal input | One free pin \[choose\] |
-| Display | PSoC kit LCD header | 16 × 2 character LCD | No wiring if you use the kit's own LCD and its Character LCD component |
-| Arm and stop | Kit user button | None | No wiring if you use the kit's onboard button. The big SPST switch stays the hard motor kill. |
-
-Before choosing the \[choose\] pins, check that they are not used by the kit's LCD header or the XBee shield, and that they are broken out on the kit's headers.
+| Motor 3 PWM, INA, INB | PSoC | Motor driver 3 | P4\[4\], P4\[2\], P4\[6\] |
+| XBee TX, RX | PSoC | XBee shield | P6\[0\], P6\[6\] |
+| DFPlayer Pro TX, RX | PSoC | DFPlayer Pro RX, TX | P4\[0\], P4\[1\] |
+| I2C SDA, SCL (thermal array) | PSoC | AMG8833 | P1\[6\], P1\[7\] |
+| I2C\_CAM SDA, SCL (camera) | PSoC | HUSKYLENS 2 | P4\[3\], P4\[5\] |
+| FanEnable | PSoC | Fan MOSFET board signal input | P5\[0\] |
+| Arm and stop | Kit button SW2 | None | P6\[1\]. The big SPST switch stays the hard motor kill. |
 
 Table 8. Boards and blocks on the robot.
 
@@ -234,25 +223,4 @@ Table 8. Boards and blocks on the robot.
 | XBee shield on the PSoC | Have | Logging |
 | Sensor breakouts and HUSKYLENS | Have | Sensing |
 
-No separate sensor board is needed. The hub rows on the regulator board are where every sensor plugs in. If you reuse the Milestone 1 regulator board instead of building a new one, its two 5 V outputs take the place of 5 V-A and 5 V-B, its 6 V output stays unused, and you add a small header strip for the SDA and SCL rows.
-
-## Before sensor testing
-
-You can start testing sensors right now, before any of this is built. The PSoC dev board on USB supplies 5 V at its VDD pin, which is enough for the AMG8833, VL53L1X, and OLED (a few tens of mA in total). Wire one sensor at a time with female jumpers. Wait for the regulator board before running the HUSKYLENS or the fan, since together they draw about 430 mA and USB power on the dev board is not meant for that.
-
-The power items left after the three builds above are short:
-
-- [ ] **Bulk capacitor on the motor bus.** A 470 to 1000 µF electrolytic rated 16 V or more across motor bus B and C absorbs the surge when three motors start. Check whether the driver boards already have one first.
-- [ ] **Inline fuse on the 7.2 V red lead.** Size it once you know the motors' stall current (see Open items). It protects the pack and wiring if a driver fails short.
-- [ ] **Motor driver logic supply.** If the drivers need a separate 5 V logic input, take it from the 5 V-A hub, not from the motor bus.
-- [ ] **Full-system rail check.** With everything on batteries, scope 5 V-A while the wheels start and the fan switches. Save the trace for the report (Test 4A).
-- [ ] **Battery charge.** NiMH packs sag as they empty. Note the pack voltages at the start of each test session.
-
-The sensors don't need boards of their own. The regulator board's J2 header rows are the sensor hub, and the breakouts mount on standoffs on the acrylic with jumpers to the hub.
-
-## Open items
-
-- [ ] **Motor driver board model.** The INA, INB, and PWM pins suggest a VNH-style driver. Some need a separate 5 V logic supply, and the model sets the current rating.
-- [ ] **Motor rated voltage and stall current.** These confirm that 7.2 V is right for the motors and set the fuse size.
-- [ ] **Switches and terminal block.** Confirm whether the car's block, switches, and Tamiya pigtails move to the acrylic, or whether new ones are needed.
-- [ ] **OLED model.** Most SSD1306 I2C modules take 3.3 to 5 V and use address 0x3C. Check the label.
+No separate sensor board is needed. The hub rows on the regulator board are where every sensor plugs in. The Milestone 1 regulator board could also serve here. Its two 5 V outputs would take the place of 5 V-A and 5 V-B, its 6 V output would stay unused, and a small header strip would add the SDA and SCL rows.

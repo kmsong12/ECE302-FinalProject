@@ -28,10 +28,10 @@
 28.mp3   1437 ms  Sliding sideways.
 29.mp3   1097 ms  Fan on.
 30.mp3   1045 ms  Fan off.
-31.mp3   1620 ms  Distance sensor OK.
+31  (reserved)
 32.mp3   1593 ms  Thermal camera OK.
 33.mp3   1202 ms  Camera OK.
-34.mp3   1280 ms  Display OK.
+34.mp3   1280 ms  Reserved (unused)
 35.mp3   1202 ms  Test complete.
 36.mp3   1698 ms  Starting in three, two, one.
 37.mp3   1071 ms  Backing up.
