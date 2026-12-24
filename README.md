@@ -50,6 +50,11 @@ The camera and the thermal array are on separate I²C buses. With both on one bu
 
 We ran the autonomous demonstration and final presentation on December 15. On held-out frames from the demo room, the final candle model (v5) found 7 of 7 lit and 7 of 7 unlit candles with no wrong classes. The robot stops with about 54 mm between the front wheel and the candle. The [development log](docs/PROGRESS.md) has the full day-by-day history.
 
+## Report and presentation
+
+* [Final report](https://docs.google.com/document/d/1vb2kLVf-bv7e00gqd_6Eb1bEn9rYqZz_x4dkxIkxT8k/view) (Google Doc): the full design, testing, and results for this robot.
+* [Car Lab presentation](docs/reports/Car_Lab_Presentation_Sean_Kim.pdf) (PDF): a talk on the earlier ECE 302 Car Lab milestones, closed-loop speed control and camera line following, which this robot builds on. Slide 12 covers this project.
+
 ## Repository layout
 
 | Folder | Contents |
