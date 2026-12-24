@@ -4,6 +4,8 @@ Sean Kim and Joshua Song, ECE 302 Group 305, December 2026
 
 The robot firmware is a single `main.c` in the PSoC Creator project `firmware/PSoC/`. It contains the hardware configuration, the fixed calibration values, the voice clip table, the XBee command parser, and the mission state machine.
 
+To build it, open `PSoC/Ece302_FinalProject.cywrk` in PSoC Creator, then build and program the CY8C5868AXI-LP035 (PSoC 5LP) board. The top-level schematic with every component is `PSoC/FinalProject.cydsn/TopDesign/TopDesign.cysch`, and the pin assignments are in `FinalProject.cydwr`.
+
 ## PSoC Creator components
 
 | Component | Name | Settings |

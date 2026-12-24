@@ -43,5 +43,5 @@ This log records what we built, tested and changed each day, in order.
 - Measured the stopping clearance with calipers (53.7 mm from the front wheel to the candle).
 
 ### December 20: final firmware
-- Fixed the calibrated values in `main.c` (50 °C thermal threshold, 350 ms advance, 340 px center, 436 px stop row) and removed the calibration commands. The remaining XBee commands are the kill switch, motor and fan tests, the speaker test, mode selection and the PID gains (`firmware/BRINGUP.md`).
+- Fixed the calibrated values in `main.c` (50 °C thermal threshold, 350 ms advance, 340 px center, 436 px stop row) and removed the calibration commands. The remaining XBee commands are the kill switch, motor and fan tests, the speaker test, mode selection and the PID gains (`firmware/README.md`).
 - Added the KiCad schematics in `hardware/kicad/`.

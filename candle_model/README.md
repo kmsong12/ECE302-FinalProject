@@ -16,8 +16,20 @@ The held-out set is small (8 frames). At confidence 0.5, v5 still missed some ca
 
 - `best.pt`: trained weights.
 - `best.onnx`: exported model with a fixed 320 × 320 input, used to build the camera package.
-- `candle_data/`: the labeled dataset in YOLO format.
+- `candle_data/`: the labeled dataset in YOLO format, with 473 training and 75 validation images. The training set has 451 `lit` and 475 `unlit` boxes, and the validation set has 71 `lit` and 84 `unlit` boxes.
 
 ## Deployment
 
 The ONNX model and the dataset folder were packaged with DFRobot's HUSKYLENS2 Package Generator (data source YOLO, app name `Candle-Detection-5`). The package was installed on the camera from Model Installation → Local Installation, with the confidence threshold set to 0.60.
+
+## Retraining
+
+To fine-tune from these weights with [Ultralytics](https://docs.ultralytics.com/), run this from this folder:
+
+```
+pip install ultralytics
+yolo train data=candle_data/data.yaml model=best.pt imgsz=320
+yolo export model=runs/detect/train/weights/best.pt format=onnx imgsz=320 dynamic=False
+```
+
+The camera needs a fixed 320 × 320 input, and DFRobot's Package Generator only accepts ONNX files made with `onnx` versions 1.12.0 to 1.19.1. The full process, including how the dataset was built and the problems we hit installing the model, is in [`docs/candle_detection_methodology.md`](../docs/candle_detection_methodology.md).
